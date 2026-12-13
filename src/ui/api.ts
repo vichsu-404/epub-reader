@@ -3,7 +3,12 @@ import {
   applyDocumentTheme,
   applyHostStyleVariables,
 } from './mcp-bridge.ts';
+import {
+  buildBatchQuotePrompt,
+  formatQuoteContextBlocks,
+} from '../core/ai/context.ts';
 import type { Preferences } from '../shared/types.ts';
+import type { PendingQuoteItem } from './state.ts';
 import {
   allSeries,
   allShelves,
@@ -17,8 +22,10 @@ import {
   drawerTab,
   libraryItems,
   loadingMessage,
+  pendingQuotes,
   preferences,
   promptFallback,
+  quoteTrayOpen,
   showToast,
   ttsAvailable,
   ttsCatalog,
@@ -95,6 +102,108 @@ export async function copyTextResilient(text: string): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+export function syncPendingQuotesToHost(items: readonly PendingQuoteItem[] = pendingQuotes.value): void {
+  if (!canUpdateContext.value) return;
+  const blocks = formatQuoteContextBlocks(items);
+  mcpApp.updateModelContext({ content: blocks }).catch(() => {});
+}
+
+export function addPendingQuote(
+  input: Omit<PendingQuoteItem, 'id' | 'selected'>,
+): PendingQuoteItem {
+  const existing = pendingQuotes.value;
+  const idx = existing.findIndex(
+    (item) =>
+      item.bookId === input.bookId &&
+      item.chapterIndex === input.chapterIndex &&
+      item.paraIndex === input.paraIndex &&
+      item.text === input.text,
+  );
+  let next: PendingQuoteItem[];
+  let added: PendingQuoteItem;
+  if (idx >= 0) {
+    const prev = existing[idx]!;
+    added = {
+      ...prev,
+      comment: input.comment.trim() ? input.comment.trim() : prev.comment,
+      selected: true,
+    };
+    next = existing.map((item, i) => (i === idx ? added : item));
+  } else {
+    added = {
+      ...input,
+      comment: input.comment.trim(),
+      id: `q-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      selected: true,
+    };
+    next = [...existing, added];
+  }
+  pendingQuotes.value = next;
+  syncPendingQuotesToHost(next);
+  const selectedCount = next.filter((i) => i.selected).length;
+  const kind = added.comment ? '備註' : '引用';
+  showToast(
+    canUpdateContext.value
+      ? `已加入${kind}並掛載至左側輸入框（已選 ${selectedCount} 則）`
+      : `已加入${kind}清單（已選 ${selectedCount} 則）`,
+  );
+  return added;
+}
+
+export function togglePendingQuote(id: string): void {
+  const next = pendingQuotes.value.map((item) =>
+    item.id === id ? { ...item, selected: !item.selected } : item,
+  );
+  pendingQuotes.value = next;
+  syncPendingQuotesToHost(next);
+}
+
+export function setAllPendingQuotesSelected(selected: boolean): void {
+  const next = pendingQuotes.value.map((item) => ({ ...item, selected }));
+  pendingQuotes.value = next;
+  syncPendingQuotesToHost(next);
+}
+
+export function updatePendingQuoteComment(id: string, comment: string): void {
+  const next = pendingQuotes.value.map((item) =>
+    item.id === id ? { ...item, comment } : item,
+  );
+  pendingQuotes.value = next;
+  syncPendingQuotesToHost(next);
+}
+
+export function removePendingQuote(id: string): void {
+  const next = pendingQuotes.value.filter((item) => item.id !== id);
+  pendingQuotes.value = next;
+  if (next.length === 0) quoteTrayOpen.value = false;
+  syncPendingQuotesToHost(next);
+}
+
+export function clearPendingQuotes(): void {
+  pendingQuotes.value = [];
+  quoteTrayOpen.value = false;
+  syncPendingQuotesToHost([]);
+}
+
+export async function sendSelectedPendingQuotes(overallQuestion = ''): Promise<boolean> {
+  const current = pendingQuotes.value;
+  const selected = current.filter((i) => i.selected);
+  if (selected.length === 0) {
+    showToast('請先勾選至少一則引用或備註');
+    return false;
+  }
+  const prompt = buildBatchQuotePrompt(selected, overallQuestion);
+  const sent = await sendChatMessage(prompt, '批次引用提問');
+  if (sent) {
+    const remaining = current.filter((i) => !i.selected);
+    pendingQuotes.value = remaining;
+    if (remaining.length === 0) quoteTrayOpen.value = false;
+    syncPendingQuotesToHost(remaining);
+    showToast(`已一次送出 ${selected.length} 則引用／備註`);
+  }
+  return sent;
 }
 
 export async function sendChatMessage(text: string, fallbackTitle = '伴讀指令'): Promise<boolean> {

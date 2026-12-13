@@ -5,6 +5,7 @@ import {
   copyTextResilient,
   loadChapter,
   mcpApp,
+  sendChatMessage,
   uploadEpubFile,
 } from './api.ts';
 import { AudiobookPill } from './components/AudiobookPill.tsx';
@@ -13,6 +14,7 @@ import { DictionaryCard } from './components/DictionaryCard.tsx';
 import { Drawer } from './components/Drawer.tsx';
 import { HighlightEditor } from './components/HighlightEditor.tsx';
 import { ParaNotesPopover } from './components/ParaNotesPopover.tsx';
+import { QuoteQueueBar } from './components/QuoteQueueBar.tsx';
 import { ReaderView } from './components/ReaderView.tsx';
 import { SearchOverlay } from './components/SearchOverlay.tsx';
 import { SelectionPopover } from './components/SelectionPopover.tsx';
@@ -293,6 +295,12 @@ export function App() {
           title: '建立本書專屬對話',
           prompt: sc.prompt,
           copied,
+          allowSendInCurrentChat: canMessage.value,
+          hint: canMessage.value
+            ? '無法自動在背景建立新對話。你可以點「在目前對話開始」直接送出，或複製以下開場指令貼到新對話。'
+            : copied
+            ? '目前視窗尚未綁定進行中的對話（剛開啟的空白新對話需先送出第一則訊息，或全頁視窗未綁定對話）。已自動複製開場指令，直接貼到左側輸入框送出即可；對話建立後即可一鍵直連。'
+            : '目前視窗尚未綁定進行中的對話（剛開啟的空白新對話需先送出第一則訊息，或全頁視窗未綁定對話）。請複製以下開場指令貼到左側輸入框送出即可。',
         };
       }
     } catch (err: any) {
@@ -334,6 +342,7 @@ export function App() {
       <HighlightEditor />
       <DictionaryCard />
       <ParaNotesPopover />
+      <QuoteQueueBar />
       <AudiobookPill playTriggerRef={playTriggerRef} />
 
       {lightboxSrc.value && (
@@ -365,9 +374,10 @@ export function App() {
               </button>
             </div>
             <div style="font-size:12px;line-height:1.6;color:var(--text-secondary)">
-              {promptFallback.value.copied
-                ? '全頁視窗未直接綁定對話，已為你複製開場指令。請點左側「New Conversation」貼上即可；若想一鍵直連，請在對話右側「+ → EPUB Reader」開啟。'
-                : '全頁視窗未直接綁定對話。請複製以下指令到新對話框貼上即可；若想一鍵直連，請在對話右側「+ → EPUB Reader」開啟。'}
+              {promptFallback.value.hint ??
+                (promptFallback.value.copied
+                  ? '目前視窗尚未綁定進行中的對話（空白新對話頁需先送出第一則訊息，或全頁視窗未綁定對話）。已為你複製指令，直接貼到左側輸入框送出即可。'
+                  : '目前視窗尚未綁定進行中的對話（空白新對話頁需先送出第一則訊息，或全頁視窗未綁定對話）。請複製以下指令貼到左側輸入框送出即可。')}
             </div>
             <textarea
               class="hl-textarea"
@@ -377,6 +387,18 @@ export function App() {
               onClick={(e) => (e.currentTarget as HTMLTextAreaElement).select()}
             />
             <div style="display:flex;justify-content:flex-end;gap:6px">
+              {promptFallback.value.allowSendInCurrentChat && (
+                <button
+                  class="btn"
+                  onClick={async () => {
+                    const p = promptFallback.value!.prompt;
+                    promptFallback.value = null;
+                    await sendChatMessage(p, '建立本書專屬對話');
+                  }}
+                >
+                  在目前對話開始
+                </button>
+              )}
               <button
                 class="btn btn-primary"
                 onClick={async () => {

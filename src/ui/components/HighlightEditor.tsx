@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { HIGHLIGHT_COLORS } from '../../shared/types.ts';
 import type { HighlightColor } from '../../shared/types.ts';
-import { callTool } from '../api.ts';
+import { addPendingQuote, callTool } from '../api.ts';
 import { allHighlights, book, chapter, editingHighlight, showToast } from '../state.ts';
 
 export function HighlightEditor() {
@@ -94,9 +94,29 @@ export function HighlightEditor() {
       />
 
       <div style="display:flex;justify-content:space-between;gap:6px">
-        <button class="btn btn-danger" onClick={() => void handleDelete()}>
-          刪除
-        </button>
+        <div style="display:flex;gap:6px">
+          <button class="btn btn-danger" onClick={() => void handleDelete()}>
+            刪除
+          </button>
+          <button
+            class="btn"
+            title="將這段劃線與筆記加入待提問清單"
+            onClick={() => {
+              addPendingQuote({
+                bookId: activeBook.bookId,
+                bookTitle: activeBook.title,
+                chapterIndex: hl.chapterIndex,
+                chapterTitle: hl.chapterTitle,
+                paraIndex: hl.paraIndex,
+                text: hl.text,
+                comment: note,
+              });
+              editingHighlight.value = null;
+            }}
+          >
+            加入提問
+          </button>
+        </div>
         <div style="display:flex;gap:6px">
           <button class="btn" onClick={() => (editingHighlight.value = null)}>
             取消

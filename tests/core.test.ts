@@ -15,7 +15,11 @@ import {
 } from '../src/core/vocab/word-levels.ts';
 import { highlightIntent, segmentText, withMarks } from '../src/core/text/highlight.ts';
 import { parseMarkdown } from '../src/core/text/markdown.ts';
-import { buildAntiSpoilerStorySoFar } from '../src/core/ai/context.ts';
+import {
+  buildAntiSpoilerStorySoFar,
+  buildBatchQuotePrompt,
+  formatQuoteContextBlocks,
+} from '../src/core/ai/context.ts';
 
 async function buildSampleEpub(paraText = 'Natural selection acts slowly through countless generations.'): Promise<Uint8Array> {
   const zip = new JSZip();
@@ -223,5 +227,56 @@ describe('Highlights, Markdown, and Anti-Spoiler Context', () => {
     expect(story).toContain('Setup.');
     expect(story).toContain('Rising action.');
     expect(story).not.toContain('SPOILER');
+  });
+
+  it('formats selected quotes/comments into Antigravity model context pills and batch prompt', () => {
+    const items = [
+      {
+        id: 'q1',
+        bookId: 'b1',
+        bookTitle: 'Evil Spy School',
+        chapterIndex: 0,
+        chapterTitle: 'Chapter 1',
+        paraIndex: 2,
+        text: 'We have SO many more books for kids',
+        comment: '',
+        selected: true,
+      },
+      {
+        id: 'q2',
+        bookId: 'b1',
+        bookTitle: 'Evil Spy School',
+        chapterIndex: 0,
+        chapterTitle: 'Chapter 1',
+        paraIndex: 5,
+        text: 'This should be skipped because unchecked',
+        comment: 'ignored',
+        selected: false,
+      },
+      {
+        id: 'q3',
+        bookId: 'b1',
+        bookTitle: 'Evil Spy School',
+        chapterIndex: 1,
+        chapterTitle: 'Chapter 2',
+        paraIndex: 1,
+        text: 'Ben Ripley looked around nervously.',
+        comment: '這裡的語氣有伏筆嗎？',
+        selected: true,
+      },
+    ];
+
+    const blocks = formatQuoteContextBlocks(items);
+    expect(blocks).toHaveLength(2);
+    expect(blocks[0]?._meta?.['com.google.antigravity/ui']?.label).toContain('引用 · Ch.1 [2]');
+    expect(blocks[1]?._meta?.['com.google.antigravity/ui']?.label).toContain('備註 · Ch.2 [1]');
+    expect(blocks[1]?.text).toContain('備註／問題：這裡的語氣有伏筆嗎？');
+
+    const prompt = buildBatchQuotePrompt(items, '請比較這兩段語氣');
+    expect(prompt).toContain('2 則引用／備註');
+    expect(prompt).toContain('We have SO many more books for kids');
+    expect(prompt).toContain('這裡的語氣有伏筆嗎？');
+    expect(prompt).toContain('請比較這兩段語氣');
+    expect(prompt).not.toContain('This should be skipped');
   });
 });

@@ -70,6 +70,26 @@ export interface ActiveParaNotes {
   y: number;
 }
 
+export interface PendingQuoteItem {
+  id: string;
+  bookId: string;
+  bookTitle: string;
+  chapterIndex: number;
+  chapterTitle: string;
+  paraIndex: number;
+  text: string;
+  comment: string;
+  selected: boolean;
+}
+
+export interface PromptFallbackState {
+  title: string;
+  prompt: string;
+  copied: boolean;
+  hint?: string;
+  allowSendInCurrentChat?: boolean;
+}
+
 export const view = signal<'bookshelf' | 'reader'>('reader');
 export const loadingMessage = signal<string | null>('準備載入書籍…');
 export const book = signal<BookMeta | null>(null);
@@ -101,9 +121,11 @@ export const activeDict = signal<ActiveDictCard | null>(null);
 export const editingHighlight = signal<HighlightDTO | null>(null);
 export const activeParaNotes = signal<ActiveParaNotes | null>(null);
 export const lightboxSrc = signal<string | null>(null);
-export const promptFallback = signal<{ title: string; prompt: string; copied: boolean } | null>(null);
+export const promptFallback = signal<PromptFallbackState | null>(null);
 export const toastText = signal<string | null>(null);
 export const draggingOver = signal<boolean>(false);
+export const pendingQuotes = signal<PendingQuoteItem[]>([]);
+export const quoteTrayOpen = signal<boolean>(false);
 
 // Audiobook TTS signals
 export const ttsCatalog = signal<TtsCatalog>(TTS_CATALOG);
@@ -132,6 +154,7 @@ export function closeAllPopovers(): void {
   editingHighlight.value = null;
   activeParaNotes.value = null;
   ttsSettingsOpen.value = false;
+  quoteTrayOpen.value = false;
 }
 
 export function applyThemeAttributes(prefs: Preferences): void {

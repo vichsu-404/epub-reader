@@ -1,8 +1,9 @@
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { highlightIntent, overlappingHighlights } from '../../core/text/highlight.ts';
 import type { HighlightRange } from '../../core/text/highlight.ts';
 import { HIGHLIGHT_COLORS } from '../../shared/types.ts';
 import type { HighlightColor } from '../../shared/types.ts';
-import { callTool, sendChatMessage } from '../api.ts';
+import { addPendingQuote, callTool } from '../api.ts';
 import {
   activeSelection,
   allHighlights,
@@ -19,6 +20,21 @@ export function SelectionPopover({ onLookupWord }: SelectionPopoverProps) {
   const sel = activeSelection.value;
   const activeBook = book.value;
   const ch = chapter.value;
+  const [commentMode, setCommentMode] = useState(false);
+  const [commentText, setCommentText] = useState('');
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    setCommentMode(false);
+    setCommentText('');
+  }, [sel?.unitId, sel?.startOffset, sel?.endOffset]);
+
+  useEffect(() => {
+    if (commentMode) {
+      requestAnimationFrame(() => inputRef.current?.focus());
+    }
+  }, [commentMode]);
+
   if (!sel || !activeBook || !ch) return null;
 
   const unitHls = ch.highlights.filter((h) => h.unitId === sel.unitId);
@@ -28,6 +44,11 @@ export function SelectionPopover({ onLookupWord }: SelectionPopoverProps) {
     end: h.endOffset,
     color: h.color,
   }));
+
+  const clearSelection = () => {
+    activeSelection.value = null;
+    window.getSelection()?.removeAllRanges();
+  };
 
   const applyColor = async (color: HighlightColor) => {
     const intent = highlightIntent(ranges, sel.startOffset, sel.endOffset, color);
@@ -79,25 +100,31 @@ export function SelectionPopover({ onLookupWord }: SelectionPopoverProps) {
     } catch (err: any) {
       showToast(`劃線失敗：${err?.message || err}`);
     } finally {
-      activeSelection.value = null;
-      window.getSelection()?.removeAllRanges();
+      clearSelection();
     }
   };
 
-  const askAi = async () => {
-    const prompt = `我在讀《${activeBook.title}》第 ${ch.chapterIndex + 1} 章「${ch.title}」第 [${sel.paraIndex}] 段，想請你解釋這段文字：\n> ${sel.text}\n\n（如果適合的話，也幫我用 save_paragraph_note 把重點釘在第 ${sel.paraIndex} 段上！）`;
-    activeSelection.value = null;
-    window.getSelection()?.removeAllRanges();
-    await sendChatMessage(prompt);
+  const enqueueSelection = (comment = '') => {
+    addPendingQuote({
+      bookId: activeBook.bookId,
+      bookTitle: activeBook.title,
+      chapterIndex: ch.chapterIndex,
+      chapterTitle: ch.title,
+      paraIndex: sel.paraIndex,
+      text: sel.text,
+      comment,
+    });
+    clearSelection();
   };
 
-  const left = Math.max(8, Math.min(sel.x - 110, window.innerWidth - 260));
-  const top = Math.max(8, sel.y - 54);
+  const popWidth = commentMode ? 310 : 280;
+  const left = Math.max(8, Math.min(sel.x - popWidth / 2, window.innerWidth - popWidth - 8));
+  const top = Math.max(8, sel.y - (commentMode ? 96 : 54));
 
   return (
     <div
       class="floating-card selection-popover"
-      style={{ left: `${left}px`, top: `${top}px` }}
+      style={{ left: `${left}px`, top: `${top}px`, maxWidth: 'calc(100vw - 16px)' }}
       onMouseDown={(e) => e.stopPropagation()}
     >
       <div class="popover-row">
@@ -124,18 +151,59 @@ export function SelectionPopover({ onLookupWord }: SelectionPopoverProps) {
             style="height:24px"
             onClick={() => {
               const s = sel;
-              activeSelection.value = null;
-              window.getSelection()?.removeAllRanges();
+              clearSelection();
               onLookupWord(s.text, s.contextSentence, s.unitId, s.paraIndex, s.x, s.y);
             }}
           >
             查字
           </button>
         )}
-        <button class="btn btn-primary" style="height:24px" onClick={() => void askAi()}>
-          問伴讀
+        <button
+          class="btn"
+          style="height:24px"
+          title="加入引用清單並掛載至對話輸入框（不會立即送出）"
+          onClick={() => enqueueSelection('')}
+        >
+          引用
+        </button>
+        <button
+          class={`btn ${commentMode ? 'btn-active' : 'btn-primary'}`}
+          style="height:24px"
+          title="為這段加上備註或疑問，稍後一次提問"
+          onClick={() => setCommentMode((v) => !v)}
+        >
+          備註
         </button>
       </div>
+
+      {commentMode && (
+        <div class="selection-comment-row">
+          <input
+            ref={inputRef}
+            class="selection-comment-input"
+            type="text"
+            value={commentText}
+            placeholder="輸入這段的疑問或備註（Enter 加入）…"
+            onInput={(e) => setCommentText((e.currentTarget as HTMLInputElement).value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                enqueueSelection(commentText);
+              } else if (e.key === 'Escape') {
+                e.stopPropagation();
+                setCommentMode(false);
+              }
+            }}
+          />
+          <button
+            class="btn btn-primary"
+            style="height:26px;flex-shrink:0"
+            onClick={() => enqueueSelection(commentText)}
+          >
+            加入
+          </button>
+        </div>
+      )}
     </div>
   );
 }

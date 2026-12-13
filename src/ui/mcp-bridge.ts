@@ -180,7 +180,7 @@ export class McpAppBridge {
   }
 
   updateModelContext(params: {
-    content?: Array<{ type: 'text'; text: string }>;
+    content?: Array<{ type: 'text'; text: string; _meta?: Record<string, unknown> }>;
     structuredContent?: Record<string, unknown>;
   }): Promise<any> {
     return this.request('ui/update-model-context', params);

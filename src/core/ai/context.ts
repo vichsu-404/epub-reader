@@ -76,3 +76,88 @@ export function formatReadingContext(input: ContextWindowInput): {
     contextText: header.join('\n'),
   };
 }
+
+export interface QuoteContextItem {
+  readonly id: string;
+  readonly bookId: string;
+  readonly bookTitle: string;
+  readonly chapterIndex: number;
+  readonly chapterTitle: string;
+  readonly paraIndex: number;
+  readonly text: string;
+  readonly comment: string;
+  readonly selected: boolean;
+}
+
+export interface ModelContextTextBlock {
+  type: 'text';
+  text: string;
+  _meta?: {
+    'com.google.antigravity/ui'?: {
+      label: string;
+    };
+  };
+}
+
+export function buildQuotePillLabel(item: QuoteContextItem): string {
+  const prefix = item.comment.trim() ? '備註' : '引用';
+  const compact = item.text.replace(/\s+/g, ' ').trim();
+  const snippet = compact.length > 22 ? `${compact.slice(0, 21)}…` : compact;
+  return `${prefix} · Ch.${item.chapterIndex + 1} [${item.paraIndex}] "${snippet}"`;
+}
+
+export function formatSingleQuoteBlock(item: QuoteContextItem): string {
+  const lines = [
+    `《${item.bookTitle}》第 ${item.chapterIndex + 1} 章「${item.chapterTitle}」第 [${item.paraIndex}] 段：`,
+    `> ${item.text}`,
+  ];
+  const note = item.comment.trim();
+  if (note) {
+    lines.push(`備註／問題：${note}`);
+  }
+  return lines.join('\n');
+}
+
+export function formatQuoteContextBlocks(items: readonly QuoteContextItem[]): ModelContextTextBlock[] {
+  return items
+    .filter((i) => i.selected)
+    .map((item) => ({
+      type: 'text' as const,
+      text: formatSingleQuoteBlock(item),
+      _meta: {
+        'com.google.antigravity/ui': {
+          label: buildQuotePillLabel(item),
+        },
+      },
+    }));
+}
+
+export function buildBatchQuotePrompt(
+  items: readonly QuoteContextItem[],
+  overallQuestion = '',
+): string {
+  const selected = items.filter((i) => i.selected);
+  if (selected.length === 0) return '';
+
+  const q = overallQuestion.trim();
+  if (selected.length === 1) {
+    const item = selected[0]!;
+    const note = item.comment.trim();
+    const lines = [formatSingleQuoteBlock(item)];
+    if (q) {
+      lines.push('', q);
+    } else if (note) {
+      lines.push('', `請針對這段引用與我的備註回覆（若適合，也可用 save_paragraph_note 把重點釘在第 ${item.paraIndex} 段上）。`);
+    } else {
+      lines.push('', `請在語境下解釋這段文字（若適合，也可用 save_paragraph_note 把重點釘在第 ${item.paraIndex} 段上）。`);
+    }
+    return lines.join('\n');
+  }
+
+  const sections = selected.map((item, idx) => `${idx + 1}. ${formatSingleQuoteBlock(item)}`);
+  const footer =
+    q ||
+    '請針對以上這幾段引用與備註逐一回應並整理彼此的脈絡（若適合，也可用 save_paragraph_note 把重點釘在對應段落上）。';
+
+  return `我在閱讀時整理了以下 ${selected.length} 則引用／備註，想一次請教你：\n\n${sections.join('\n\n')}\n\n${footer}`;
+}

@@ -29,8 +29,8 @@ async function createBook(outPath: string, title = 'M2 Integration Book', author
   fs.writeFileSync(outPath, await zip.generateAsync({ type: 'nodebuffer' }));
 }
 
-describe('MCP Server 14-tool integration', () => {
-  it('registers exactly 14 tools and executes full reading, translation, series glossary, annotation, and anti-spoiler workflows', async () => {
+describe('MCP Server 15-tool integration', () => {
+  it('registers exactly 15 tools and executes full reading, translation, series glossary, physical bookshelves, annotation, and anti-spoiler workflows', async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'reader-m2-'));
     const epubPath = path.join(tmpDir, 'library', 'book.epub');
     await createBook(epubPath);
@@ -50,6 +50,7 @@ describe('MCP Server 14-tool integration', () => {
         'get_chapter_text',
         'get_reading_context',
         'open_epub_reader',
+        'organize_bookshelves',
         'reader_annotations',
         'reader_chapter',
         'reader_dictionary',
@@ -259,7 +260,57 @@ describe('MCP Server 14-tool integration', () => {
       });
       expect((delGlRes.structuredContent as any).terms).toHaveLength(1);
 
-      // 7. Export Markdown
+      // 7. Physical Bookshelves (create, reorder, move whole series, rename, batch AI organize, delete)
+      await client.callTool({
+        name: 'reader_library',
+        arguments: { action: 'create_shelf', shelfName: '冒險小說' },
+      });
+      await client.callTool({
+        name: 'reader_library',
+        arguments: { action: 'create_shelf', shelfName: '科學經典' },
+      });
+      const reorderRes = await client.callTool({
+        name: 'reader_library',
+        arguments: { action: 'reorder_shelves', shelfOrder: ['科學經典', '冒險小說'] },
+      });
+      expect((reorderRes.structuredContent as any).allShelves).toEqual(['科學經典', '冒險小說']);
+
+      const moveSeriesRes = await client.callTool({
+        name: 'reader_library',
+        arguments: { action: 'set_series_shelf', seriesName: 'Spy School', shelfName: '冒險小說' },
+      });
+      const movedItems = (moveSeriesRes.structuredContent as any).items as any[];
+      expect(movedItems.filter((b) => b.shelf === '冒險小說')).toHaveLength(2);
+
+      const renameShelfRes = await client.callTool({
+        name: 'reader_library',
+        arguments: { action: 'rename_shelf', oldName: '冒險小說', newName: '間諜與冒險' },
+      });
+      expect((renameShelfRes.structuredContent as any).allShelves).toEqual(['科學經典', '間諜與冒險']);
+      expect(
+        ((renameShelfRes.structuredContent as any).items as any[]).filter(
+          (b) => b.shelf === '間諜與冒險',
+        ),
+      ).toHaveLength(2);
+
+      const aiOrgRes = await client.callTool({
+        name: 'organize_bookshelves',
+        arguments: { items: [{ bookId, shelf: '睡前讀物' }] },
+      });
+      expect((aiOrgRes.structuredContent as any).updatedCount).toBe(1);
+      expect((aiOrgRes.structuredContent as any).allShelves).toContain('睡前讀物');
+
+      const delShelfRes = await client.callTool({
+        name: 'reader_library',
+        arguments: { action: 'delete_shelf', shelfName: '睡前讀物' },
+      });
+      expect((delShelfRes.structuredContent as any).movedCount).toBe(1);
+      expect(
+        ((delShelfRes.structuredContent as any).items as any[]).find((b) => b.bookId === bookId)
+          ?.shelf,
+      ).toBe('');
+
+      // 8. Export Markdown
       const expRes = await client.callTool({
         name: 'reader_annotations',
         arguments: { action: 'export_markdown', bookId },

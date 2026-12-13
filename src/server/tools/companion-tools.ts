@@ -6,6 +6,7 @@ import { formatReadingContext } from '../../core/ai/context.ts';
 import type { WordRanks } from '../../core/vocab/word-levels.ts';
 import {
   addParaNote,
+  assignBookShelvesBatch,
   formatGlossaryPromptBlock,
   getBookGuide,
   getBookMeta,
@@ -15,6 +16,7 @@ import {
   getChapterUnits,
   getPreferences,
   getProgress,
+  listBookshelves,
   listGlossaryTerms,
   listSeriesSummary,
   saveBookGuide,
@@ -76,12 +78,14 @@ export function registerCompanionTools(server: McpServer, deps: ServerDeps): voi
         const items = listLibraryCards(db, config.libraryDir);
         const prefs = getPreferences(db);
         const allSeries = listSeriesSummary(db);
+        const allShelves = listBookshelves(db);
         return {
           content: [{ type: 'text', text: `Opened EPUB bookshelf (${items.length} books).` }],
           structuredContent: {
             view: 'bookshelf',
             items,
             allSeries,
+            allShelves,
             preferences: prefs,
             ttsCatalog: TTS_CATALOG,
             ttsAvailable: tts.isAvailable(),
@@ -93,11 +97,15 @@ export function registerCompanionTools(server: McpServer, deps: ServerDeps): voi
       if (!resolvedId) {
         const items = listLibraryCards(db, config.libraryDir);
         const prefs = getPreferences(db);
+        const allSeries = listSeriesSummary(db);
+        const allShelves = listBookshelves(db);
         return {
           content: [{ type: 'text', text: 'No EPUB book open yet. Showing bookshelf so the user can import or explore books.' }],
           structuredContent: {
             view: 'bookshelf',
             items,
+            allSeries,
+            allShelves,
             preferences: prefs,
             ttsCatalog: TTS_CATALOG,
             ttsAvailable: tts.isAvailable(),
@@ -560,6 +568,46 @@ export function registerCompanionTools(server: McpServer, deps: ServerDeps): voi
           scopeId,
           savedCount: res.savedCount,
           terms: updated.terms,
+        },
+      };
+    },
+  );
+
+  // 9. organize_bookshelves (AI auto-categorize books into physical topic shelves)
+  registerAppTool(
+    server,
+    'organize_bookshelves',
+    {
+      title: 'Organize Bookshelves',
+      description:
+        'Assign one or more EPUB books to physical topic bookshelves (1 book = 1 shelf, empty string moves to unsorted). Automatically creates new shelves as needed.',
+      inputSchema: {
+        items: z
+          .array(
+            z.object({
+              bookId: z.string().min(1),
+              shelf: z.string(),
+            }),
+          )
+          .min(1),
+      },
+      _meta: { ui: { visibility: ['model', 'app'] } },
+    },
+    async ({ items }) => {
+      const res = assignBookShelvesBatch(db, items);
+      return {
+        content: [
+          {
+            type: 'text',
+            text: `Updated shelves for ${res.updatedCount} book(s). Active shelves: ${res.shelves.join(', ') || '(none)'}.`,
+          },
+        ],
+        structuredContent: {
+          ok: true,
+          updatedCount: res.updatedCount,
+          allShelves: res.shelves,
+          items: listLibraryCards(db, config.libraryDir),
+          allSeries: listSeriesSummary(db),
         },
       };
     },

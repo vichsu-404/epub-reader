@@ -19,6 +19,7 @@ export interface LibraryCard {
   author: string;
   seriesName: string;
   seriesIndex: number | null;
+  shelf: string;
   coverDataUrl: string | null;
   totalChapters: number;
   chapterIndex: number;
@@ -28,6 +29,7 @@ export interface LibraryCard {
   highlightsCount: number;
   vocabCount: number;
   notesCount: number;
+  glossaryCount: number;
   hasGuide: boolean;
   sessionId: string | null;
   sessionTitle: string | null;
@@ -77,6 +79,7 @@ export const allHighlights = signal<HighlightDTO[]>([]);
 export const allVocab = signal<VocabDTO[]>([]);
 export const glossaryTerms = signal<GlossaryTermDTO[]>([]);
 export const allSeries = signal<Array<{ seriesName: string; count: number }>>([]);
+export const allShelves = signal<string[]>([]);
 export const wordMarks = signal<Record<string, WordMark>>({});
 export const bookGuide = signal<string>('');
 export const pendingScrollRatio = signal<number | null>(null);
@@ -150,6 +153,7 @@ export function applyBookPayload(payload: any): void {
   if (payload.view === 'bookshelf') {
     if (Array.isArray(payload.items)) libraryItems.value = payload.items;
     if (Array.isArray(payload.allSeries)) allSeries.value = payload.allSeries;
+    if (Array.isArray(payload.allShelves)) allShelves.value = payload.allShelves;
     view.value = 'bookshelf';
     loadingMessage.value = null;
     return;
@@ -166,6 +170,7 @@ export function applyBookPayload(payload: any): void {
   }
   if (Array.isArray(payload.glossary)) glossaryTerms.value = payload.glossary;
   if (Array.isArray(payload.allSeries)) allSeries.value = payload.allSeries;
+  if (Array.isArray(payload.allShelves)) allShelves.value = payload.allShelves;
   if (typeof payload.bookGuide === 'string') bookGuide.value = payload.bookGuide;
   if (typeof payload.scrollRatio === 'number') pendingScrollRatio.value = payload.scrollRatio;
   if (payload.jumpTo) jumpTarget.value = payload.jumpTo;

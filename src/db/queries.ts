@@ -31,6 +31,7 @@ export interface BookRow {
   author: string;
   series_name: string;
   series_index: number | null;
+  shelf: string;
   total_chapters: number;
   hidden: number;
   session_id: string | null;
@@ -354,6 +355,7 @@ export function getBookMeta(db: DatabaseSync, bookId: string, includeCover = fal
     author: book.author,
     seriesName: book.series_name ?? '',
     seriesIndex: typeof book.series_index === 'number' ? book.series_index : null,
+    shelf: book.shelf ?? '',
     ...(includeCover ? { coverDataUrl } : {}),
     totalChapters: chapters.length,
     chapters,
@@ -1200,4 +1202,145 @@ export function formatGlossaryPromptBlock(
     (t) => `- ${t.source} => ${t.target} (${t.category})${t.note ? ` — ${t.note}` : ''}`,
   );
   return `${heading}\n${lines.join('\n')}`;
+}
+
+export function listBookshelves(db: DatabaseSync): string[] {
+  const rows = db
+    .prepare('SELECT name FROM bookshelves ORDER BY sort_order ASC, created_at ASC')
+    .all() as Array<{ name: string }>;
+  const seen = new Set(rows.map((r) => r.name.toLowerCase()));
+  const out = rows.map((r) => r.name);
+
+  // Also include any shelf assigned on books that wasn't explicitly in bookshelves yet
+  const bookShelves = db
+    .prepare("SELECT DISTINCT shelf FROM books WHERE hidden = 0 AND shelf != '' ORDER BY shelf COLLATE NOCASE ASC")
+    .all() as Array<{ shelf: string }>;
+  for (const r of bookShelves) {
+    const clean = r.shelf.trim();
+    if (clean && !seen.has(clean.toLowerCase())) {
+      seen.add(clean.toLowerCase());
+      out.push(clean);
+    }
+  }
+  return out;
+}
+
+export function createBookshelf(db: DatabaseSync, name: string): string[] {
+  const clean = name.trim();
+  if (!clean) return listBookshelves(db);
+  const existing = db
+    .prepare('SELECT name FROM bookshelves WHERE name = ? COLLATE NOCASE')
+    .get(clean) as { name: string } | undefined;
+  if (!existing) {
+    const maxRow = db
+      .prepare('SELECT COALESCE(MAX(sort_order), -1) AS m FROM bookshelves')
+      .get() as { m: number };
+    db.prepare('INSERT INTO bookshelves (name, sort_order, created_at) VALUES (?, ?, ?)').run(
+      clean,
+      (maxRow?.m ?? -1) + 1,
+      Date.now(),
+    );
+  }
+  return listBookshelves(db);
+}
+
+export function renameBookshelf(db: DatabaseSync, oldName: string, newName: string): string[] {
+  const from = oldName.trim();
+  const to = newName.trim();
+  if (!from || !to || from.toLowerCase() === to.toLowerCase()) return listBookshelves(db);
+
+  return inTransaction(db, () => {
+    const existingOld = db
+      .prepare('SELECT sort_order, created_at FROM bookshelves WHERE name = ? COLLATE NOCASE')
+      .get(from) as { sort_order: number; created_at: number } | undefined;
+    const existingNew = db
+      .prepare('SELECT name FROM bookshelves WHERE name = ? COLLATE NOCASE')
+      .get(to) as { name: string } | undefined;
+
+    if (existingOld && !existingNew) {
+      db.prepare('DELETE FROM bookshelves WHERE name = ? COLLATE NOCASE').run(from);
+      db.prepare('INSERT INTO bookshelves (name, sort_order, created_at) VALUES (?, ?, ?)').run(
+        to,
+        existingOld.sort_order,
+        existingOld.created_at,
+      );
+    } else if (existingOld && existingNew) {
+      db.prepare('DELETE FROM bookshelves WHERE name = ? COLLATE NOCASE').run(from);
+    } else if (!existingNew) {
+      const maxRow = db
+        .prepare('SELECT COALESCE(MAX(sort_order), -1) AS m FROM bookshelves')
+        .get() as { m: number };
+      db.prepare('INSERT INTO bookshelves (name, sort_order, created_at) VALUES (?, ?, ?)').run(
+        to,
+        (maxRow?.m ?? -1) + 1,
+        Date.now(),
+      );
+    }
+    db.prepare('UPDATE books SET shelf = ? WHERE shelf = ? COLLATE NOCASE').run(to, from);
+    return listBookshelves(db);
+  });
+}
+
+export function deleteBookshelf(db: DatabaseSync, name: string): { shelves: string[]; movedCount: number } {
+  const clean = name.trim();
+  if (!clean) return { shelves: listBookshelves(db), movedCount: 0 };
+  return inTransaction(db, () => {
+    db.prepare('DELETE FROM bookshelves WHERE name = ? COLLATE NOCASE').run(clean);
+    const res = db
+      .prepare("UPDATE books SET shelf = '' WHERE shelf = ? COLLATE NOCASE")
+      .run(clean);
+    return { shelves: listBookshelves(db), movedCount: Number(res.changes ?? 0) };
+  });
+}
+
+export function reorderBookshelves(db: DatabaseSync, orderedNames: readonly string[]): string[] {
+  const now = Date.now();
+  return inTransaction(db, () => {
+    const stmt = db.prepare(
+      `INSERT INTO bookshelves (name, sort_order, created_at) VALUES (?, ?, ?)
+       ON CONFLICT(name) DO UPDATE SET sort_order = excluded.sort_order`,
+    );
+    let idx = 0;
+    for (const raw of orderedNames) {
+      const clean = raw.trim();
+      if (!clean) continue;
+      stmt.run(clean, idx, now);
+      idx += 1;
+    }
+    return listBookshelves(db);
+  });
+}
+
+export function setBookShelf(db: DatabaseSync, bookId: string, shelfName: string): void {
+  const clean = shelfName.trim();
+  if (clean) createBookshelf(db, clean);
+  db.prepare('UPDATE books SET shelf = ? WHERE book_id = ?').run(clean, bookId);
+}
+
+export function setSeriesShelf(db: DatabaseSync, seriesName: string, shelfName: string): number {
+  const cleanSeries = seriesName.trim();
+  if (!cleanSeries) return 0;
+  const cleanShelf = shelfName.trim();
+  if (cleanShelf) createBookshelf(db, cleanShelf);
+  const res = db
+    .prepare('UPDATE books SET shelf = ? WHERE series_name = ? COLLATE NOCASE')
+    .run(cleanShelf, cleanSeries);
+  return Number(res.changes ?? 0);
+}
+
+export function assignBookShelvesBatch(
+  db: DatabaseSync,
+  items: ReadonlyArray<{ bookId: string; shelf: string }>,
+): { updatedCount: number; shelves: string[] } {
+  return inTransaction(db, () => {
+    let updatedCount = 0;
+    const upd = db.prepare('UPDATE books SET shelf = ? WHERE book_id = ?');
+    for (const item of items) {
+      const shelf = item.shelf.trim();
+      if (shelf) createBookshelf(db, shelf);
+      const res = upd.run(shelf, item.bookId.trim());
+      if (Number(res.changes ?? 0) > 0) updatedCount += 1;
+    }
+    return { updatedCount, shelves: listBookshelves(db) };
+  });
 }

@@ -220,4 +220,17 @@ CREATE TABLE IF NOT EXISTS glossary_terms (
 CREATE INDEX IF NOT EXISTS idx_glossary_scope ON glossary_terms(scope_type, scope_id);
 `,
   },
+  {
+    version: 3,
+    name: '0003_bookshelves',
+    sql: `
+ALTER TABLE books ADD COLUMN shelf TEXT NOT NULL DEFAULT '';
+
+CREATE TABLE IF NOT EXISTS bookshelves (
+  name TEXT PRIMARY KEY COLLATE NOCASE,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL
+);
+`,
+  },
 ];

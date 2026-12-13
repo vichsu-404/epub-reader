@@ -7,6 +7,8 @@ import { lemmaOf } from '../../core/vocab/word-levels.ts';
 import {
   addHighlight,
   addParaNote,
+  createBookshelf,
+  deleteBookshelf,
   deleteGlossaryTerm,
   deleteHighlight,
   deleteParaNote,
@@ -19,16 +21,21 @@ import {
   getChapterUnits,
   getWordMarks,
   listBookParaNotes,
+  listBookshelves,
   listChapterParaNotes,
   listGlossaryTerms,
   listHighlights,
   listSeriesSummary,
   listVocab,
+  renameBookshelf,
+  reorderBookshelves,
   saveChapterSummary,
   saveProgress,
   searchBookUnits,
   setBookSeries,
   setBookSession,
+  setBookShelf,
+  setSeriesShelf,
   setWordMark,
   updateHighlight,
   updatePreferences,
@@ -76,6 +83,12 @@ export function registerAppTools(server: McpServer, deps: AppToolsDeps): void {
           'import_commit',
           'remove',
           'set_series',
+          'create_shelf',
+          'rename_shelf',
+          'delete_shelf',
+          'reorder_shelves',
+          'set_book_shelf',
+          'set_series_shelf',
           'search_public',
           'download_public',
         ]),
@@ -83,6 +96,10 @@ export function registerAppTools(server: McpServer, deps: AppToolsDeps): void {
         filePath: z.string().optional(),
         seriesName: z.string().optional(),
         seriesIndex: z.number().nullable().optional(),
+        shelfName: z.string().optional(),
+        oldName: z.string().optional(),
+        newName: z.string().optional(),
+        shelfOrder: z.array(z.string()).optional(),
         chapterIndex: z.number().int().min(0).optional(),
         uploadId: z.string().optional(),
         fileName: z.string().optional(),
@@ -100,9 +117,10 @@ export function registerAppTools(server: McpServer, deps: AppToolsDeps): void {
         case 'list': {
           const items = listLibraryCards(db, config.libraryDir);
           const allSeries = listSeriesSummary(db);
+          const allShelves = listBookshelves(db);
           return {
             content: [{ type: 'text', text: `Found ${items.length} books.` }],
-            structuredContent: { ok: true, items, allSeries },
+            structuredContent: { ok: true, items, allSeries, allShelves },
           };
         }
         case 'load': {
@@ -171,6 +189,7 @@ export function registerAppTools(server: McpServer, deps: AppToolsDeps): void {
           const glossary = listGlossaryTerms(db, resolvedId);
           const items = listLibraryCards(db, config.libraryDir);
           const allSeries = listSeriesSummary(db);
+          const allShelves = listBookshelves(db);
           return {
             content: [{ type: 'text', text: `Updated series for ${meta?.title ?? resolvedId}` }],
             structuredContent: {
@@ -179,6 +198,87 @@ export function registerAppTools(server: McpServer, deps: AppToolsDeps): void {
               glossary: glossary.terms,
               items,
               allSeries,
+              allShelves,
+            },
+          };
+        }
+        case 'create_shelf': {
+          const allShelves = createBookshelf(db, args.shelfName ?? '');
+          return {
+            content: [{ type: 'text', text: `Created shelf ${args.shelfName ?? ''}` }],
+            structuredContent: {
+              ok: true,
+              items: listLibraryCards(db, config.libraryDir),
+              allSeries: listSeriesSummary(db),
+              allShelves,
+            },
+          };
+        }
+        case 'rename_shelf': {
+          const allShelves = renameBookshelf(db, args.oldName ?? '', args.newName ?? '');
+          return {
+            content: [{ type: 'text', text: `Renamed shelf ${args.oldName ?? ''} to ${args.newName ?? ''}` }],
+            structuredContent: {
+              ok: true,
+              items: listLibraryCards(db, config.libraryDir),
+              allSeries: listSeriesSummary(db),
+              allShelves,
+            },
+          };
+        }
+        case 'delete_shelf': {
+          const { shelves: allShelves, movedCount } = deleteBookshelf(db, args.shelfName ?? '');
+          return {
+            content: [{ type: 'text', text: `Deleted shelf ${args.shelfName ?? ''}` }],
+            structuredContent: {
+              ok: true,
+              movedCount,
+              items: listLibraryCards(db, config.libraryDir),
+              allSeries: listSeriesSummary(db),
+              allShelves,
+            },
+          };
+        }
+        case 'reorder_shelves': {
+          const allShelves = reorderBookshelves(db, args.shelfOrder ?? []);
+          return {
+            content: [{ type: 'text', text: 'Reordered bookshelves.' }],
+            structuredContent: {
+              ok: true,
+              items: listLibraryCards(db, config.libraryDir),
+              allSeries: listSeriesSummary(db),
+              allShelves,
+            },
+          };
+        }
+        case 'set_book_shelf': {
+          const resolvedId = await resolveBookId(db, config.libraryDir, {
+            bookId: args.bookId,
+            filePath: args.filePath,
+          });
+          if (!resolvedId) {
+            return { isError: true, content: [{ type: 'text', text: 'Book not found.' }] };
+          }
+          setBookShelf(db, resolvedId, args.shelfName ?? '');
+          return {
+            content: [{ type: 'text', text: `Moved book to shelf ${args.shelfName || '(unsorted)'}` }],
+            structuredContent: {
+              ok: true,
+              items: listLibraryCards(db, config.libraryDir),
+              allSeries: listSeriesSummary(db),
+              allShelves: listBookshelves(db),
+            },
+          };
+        }
+        case 'set_series_shelf': {
+          setSeriesShelf(db, args.seriesName ?? '', args.shelfName ?? '');
+          return {
+            content: [{ type: 'text', text: `Moved series ${args.seriesName ?? ''} to shelf ${args.shelfName || '(unsorted)'}` }],
+            structuredContent: {
+              ok: true,
+              items: listLibraryCards(db, config.libraryDir),
+              allSeries: listSeriesSummary(db),
+              allShelves: listBookshelves(db),
             },
           };
         }

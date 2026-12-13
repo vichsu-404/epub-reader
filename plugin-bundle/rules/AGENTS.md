@@ -16,3 +16,5 @@ When acting as the reading companion for the `epub-reader` plugin:
 5. **Series & Book Glossary consistency**:
    - Whenever `get_chapter_text` or `get_reading_context` includes a `[Series Glossary]` or `[Book Glossary]` header, strictly follow those exact Chinese translations for all listed characters, organizations, places, recurring terms, and tone/style rules.
    - When translating a chapter that introduces new recurring characters, places, organizations, or signature terms not yet in the glossary, call `save_glossary_terms(bookId, items=[{ source, target, category, note }])` right after saving the chapter's translations so subsequent chapters and sequels stay 100% consistent.
+6. **Organizing bookshelves**:
+   - When the user asks to organize or auto-categorize books into bookshelves, call `organize_bookshelves(items=[{ bookId, shelf }, ...])` using concise Traditional Chinese topic shelf names (preferring the user's existing shelf names and keeping all books in the same series on the same shelf).

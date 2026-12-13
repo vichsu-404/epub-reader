@@ -23,6 +23,7 @@ import {
   getProgress,
   getWordMarks,
   ingestBookToDb,
+  listBookshelves,
   listChapterParaNotes,
   listHighlights,
   listGlossaryTerms,
@@ -214,6 +215,7 @@ export function buildOpenBookPayload(
   const paragraphNotesCount = countBookParaNotes(db, bookId);
   const glossary = listGlossaryTerms(db, bookId);
   const allSeries = listSeriesSummary(db);
+  const allShelves = listBookshelves(db);
 
   return {
     view: 'reader' as const,
@@ -235,6 +237,7 @@ export function buildOpenBookPayload(
     annotations: { highlights, vocab },
     glossary: glossary.terms,
     allSeries,
+    allShelves,
     bookGuide,
     paragraphNotesCount,
   };
@@ -253,6 +256,7 @@ export function listLibraryCards(db: DatabaseSync, libraryDir: string) {
     const highlights = listHighlights(db, b.book_id);
     const vocab = listVocab(db, b.book_id);
     const guide = getBookGuide(db, b.book_id);
+    const glossary = listGlossaryTerms(db, b.book_id);
     items.push({
       bookId: meta.bookId,
       filePath: meta.filePath,
@@ -260,6 +264,7 @@ export function listLibraryCards(db: DatabaseSync, libraryDir: string) {
       author: meta.author,
       seriesName: meta.seriesName,
       seriesIndex: meta.seriesIndex,
+      shelf: meta.shelf,
       coverDataUrl: meta.coverDataUrl ?? null,
       totalChapters: meta.totalChapters,
       chapterIndex: prog.chapterIndex,
@@ -269,6 +274,7 @@ export function listLibraryCards(db: DatabaseSync, libraryDir: string) {
       highlightsCount: highlights.length,
       vocabCount: vocab.length,
       notesCount: countBookParaNotes(db, b.book_id),
+      glossaryCount: glossary.terms.length,
       hasGuide: Boolean(guide),
       sessionId: b.session_id,
       sessionTitle: b.session_title,

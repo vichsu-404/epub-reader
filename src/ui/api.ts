@@ -6,12 +6,15 @@ import {
 import type { Preferences } from '../shared/types.ts';
 import {
   allSeries,
+  allShelves,
   applyBookPayload,
   applyThemeAttributes,
   book,
   canMessage,
   canUpdateContext,
   chapter,
+  drawerOpen,
+  drawerTab,
   libraryItems,
   loadingMessage,
   preferences,
@@ -147,13 +150,24 @@ export async function refreshBookshelf(): Promise<void> {
   const sc = await callTool('reader_library', { action: 'list' });
   if (Array.isArray(sc.items)) libraryItems.value = sc.items;
   if (Array.isArray(sc.allSeries)) allSeries.value = sc.allSeries;
+  if (Array.isArray(sc.allShelves)) allShelves.value = sc.allShelves;
 }
 
-export async function openBook(ref: { bookId?: string; filePath?: string; chapterIndex?: number }): Promise<void> {
+export async function openBook(ref: {
+  bookId?: string;
+  filePath?: string;
+  chapterIndex?: number;
+  openGlossaryTab?: boolean;
+}): Promise<void> {
   loadingMessage.value = '載入書籍中…';
   view.value = 'reader';
-  const sc = await callTool('reader_library', { action: 'load', ...ref });
+  const { openGlossaryTab, ...toolArgs } = ref;
+  const sc = await callTool('reader_library', { action: 'load', ...toolArgs });
   applyBookPayload(sc);
+  if (openGlossaryTab) {
+    drawerTab.value = 'glossary';
+    drawerOpen.value = true;
+  }
 }
 
 export async function loadChapter(chapterIndex: number, restoreScroll = false): Promise<void> {

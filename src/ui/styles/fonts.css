@@ -13,19 +13,3 @@
   font-display: swap;
   src: local('Iowan Old Style Italic'), local('Charter Italic'), local('Georgia Italic'), local('Times New Roman Italic');
 }
-
-@font-face {
-  font-family: 'Instrument Sans';
-  font-style: normal;
-  font-weight: 400 700;
-  font-display: swap;
-  src: url('../fonts/instrument-sans.woff2') format('woff2');
-}
-
-@font-face {
-  font-family: 'Instrument Sans';
-  font-style: italic;
-  font-weight: 400 700;
-  font-display: swap;
-  src: local('Helvetica Neue Italic'), local('Avenir Next Italic'), local('Arial Italic');
-}

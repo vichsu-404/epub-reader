@@ -127,6 +127,7 @@ export function App() {
     };
 
     const onDragOver = (e: DragEvent) => {
+      if (!e.dataTransfer?.types?.includes('Files')) return;
       e.preventDefault();
       draggingOver.value = true;
     };
@@ -134,6 +135,7 @@ export function App() {
       if (e.relatedTarget === null) draggingOver.value = false;
     };
     const onDrop = (e: DragEvent) => {
+      if (!e.dataTransfer?.types?.includes('Files')) return;
       e.preventDefault();
       draggingOver.value = false;
       const file = e.dataTransfer?.files?.[0];

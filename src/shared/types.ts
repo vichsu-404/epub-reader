@@ -87,6 +87,7 @@ export interface BookMeta {
   author: string;
   seriesName: string;
   seriesIndex: number | null;
+  shelf: string;
   coverDataUrl?: string | null;
   totalChapters: number;
   chapters: ChapterMeta[];

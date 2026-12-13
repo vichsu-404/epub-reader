@@ -32,6 +32,8 @@ import {
   saveChapterSummary,
   saveProgress,
   searchBookUnits,
+  setBookBilingualMode,
+  setBookHideFromContinue,
   setBookSeries,
   setBookSession,
   setBookShelf,
@@ -89,6 +91,7 @@ export function registerAppTools(server: McpServer, deps: AppToolsDeps): void {
           'reorder_shelves',
           'set_book_shelf',
           'set_series_shelf',
+          'hide_from_continue',
           'search_public',
           'download_public',
         ]),
@@ -100,6 +103,7 @@ export function registerAppTools(server: McpServer, deps: AppToolsDeps): void {
         oldName: z.string().optional(),
         newName: z.string().optional(),
         shelfOrder: z.array(z.string()).optional(),
+        hide: z.boolean().optional(),
         chapterIndex: z.number().int().min(0).optional(),
         uploadId: z.string().optional(),
         fileName: z.string().optional(),
@@ -282,6 +286,26 @@ export function registerAppTools(server: McpServer, deps: AppToolsDeps): void {
             },
           };
         }
+        case 'hide_from_continue': {
+          const resolvedId = await resolveBookId(db, config.libraryDir, {
+            bookId: args.bookId,
+            filePath: args.filePath,
+          });
+          if (!resolvedId) {
+            return { isError: true, content: [{ type: 'text', text: 'Book not found.' }] };
+          }
+          const hideVal = args.hide ?? true;
+          setBookHideFromContinue(db, resolvedId, hideVal);
+          return {
+            content: [{ type: 'text', text: hideVal ? 'Removed from Continue Reading.' : 'Restored to Continue Reading.' }],
+            structuredContent: {
+              ok: true,
+              items: listLibraryCards(db, config.libraryDir),
+              allSeries: listSeriesSummary(db),
+              allShelves: listBookshelves(db),
+            },
+          };
+        }
         case 'search_public': {
           const results = await searchPublicBooks(args.query ?? '');
           return {
@@ -356,7 +380,11 @@ export function registerAppTools(server: McpServer, deps: AppToolsDeps): void {
         }
         case 'save_state': {
           if (args.preferences) {
-            updatePreferences(db, args.preferences as any);
+            const { bilingualMode, ...globalPrefs } = args.preferences as Record<string, unknown>;
+            if (typeof bilingualMode === 'boolean' && args.bookId && getBookRow(db, args.bookId)) {
+              setBookBilingualMode(db, args.bookId, bilingualMode);
+            }
+            updatePreferences(db, { ...globalPrefs, bilingualMode: false } as any);
           }
           if (
             args.bookId &&

@@ -233,4 +233,14 @@ CREATE TABLE IF NOT EXISTS bookshelves (
 );
 `,
   },
+  {
+    version: 4,
+    name: '0004_perf_continue_bilingual',
+    sql: `
+ALTER TABLE books ADD COLUMN hide_from_continue INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE books ADD COLUMN bilingual_mode INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE covers ADD COLUMN thumb_base64 TEXT;
+ALTER TABLE covers ADD COLUMN thumb_media_type TEXT;
+`,
+  },
 ];

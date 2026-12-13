@@ -59,6 +59,25 @@ export function runMigrations(db: DatabaseSync): void {
           }
         }
       }
+      if (mig.version === 4) {
+        // Ensure bilingualMode is per-book (default OFF) rather than stuck ON globally
+        const prefRow = db.prepare("SELECT value FROM kv WHERE key = 'preferences'").get() as
+          | { value: string }
+          | undefined;
+        if (prefRow?.value) {
+          try {
+            const parsed = JSON.parse(prefRow.value);
+            if (parsed && typeof parsed === 'object' && parsed.bilingualMode === true) {
+              parsed.bilingualMode = false;
+              db.prepare("UPDATE kv SET value = ? WHERE key = 'preferences'").run(
+                JSON.stringify(parsed),
+              );
+            }
+          } catch {
+            // ignore malformed JSON
+          }
+        }
+      }
       db.exec('COMMIT');
     } catch (err) {
       db.exec('ROLLBACK');

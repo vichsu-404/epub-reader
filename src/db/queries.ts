@@ -32,6 +32,8 @@ export interface BookRow {
   series_name: string;
   series_index: number | null;
   shelf: string;
+  hide_from_continue: number;
+  bilingual_mode: number;
   total_chapters: number;
   hidden: number;
   session_id: string | null;
@@ -366,7 +368,63 @@ export function getBookMeta(db: DatabaseSync, bookId: string, includeCover = fal
 }
 
 export function touchBookOpened(db: DatabaseSync, bookId: string): void {
-  db.prepare('UPDATE books SET last_opened_at = ?, hidden = 0 WHERE book_id = ?').run(Date.now(), bookId);
+  db.prepare(
+    'UPDATE books SET last_opened_at = ?, hidden = 0, hide_from_continue = 0 WHERE book_id = ?',
+  ).run(Date.now(), bookId);
+}
+
+export function setBookHideFromContinue(db: DatabaseSync, bookId: string, hide: boolean): void {
+  db.prepare('UPDATE books SET hide_from_continue = ? WHERE book_id = ?').run(hide ? 1 : 0, bookId);
+}
+
+export function setBookBilingualMode(db: DatabaseSync, bookId: string, enabled: boolean): void {
+  db.prepare('UPDATE books SET bilingual_mode = ? WHERE book_id = ?').run(enabled ? 1 : 0, bookId);
+}
+
+export function saveCoverThumbnail(
+  db: DatabaseSync,
+  bookId: string,
+  mediaType: string,
+  base64: string,
+): void {
+  db.prepare(
+    'UPDATE covers SET thumb_media_type = ?, thumb_base64 = ? WHERE book_id = ?',
+  ).run(mediaType, base64, bookId);
+}
+
+export function getBookCoverForShelf(
+  db: DatabaseSync,
+  bookId: string,
+): {
+  mediaType: string;
+  dataBase64: string;
+  hasThumb: boolean;
+} | null {
+  const row = db
+    .prepare(
+      'SELECT media_type, data_base64, thumb_media_type, thumb_base64 FROM covers WHERE book_id = ?',
+    )
+    .get(bookId) as
+    | {
+        media_type: string;
+        data_base64: string;
+        thumb_media_type: string | null;
+        thumb_base64: string | null;
+      }
+    | undefined;
+  if (!row) return null;
+  if (row.thumb_base64 && row.thumb_media_type) {
+    return {
+      mediaType: row.thumb_media_type,
+      dataBase64: row.thumb_base64,
+      hasThumb: true,
+    };
+  }
+  return {
+    mediaType: row.media_type,
+    dataBase64: row.data_base64,
+    hasThumb: false,
+  };
 }
 
 export function setBookHidden(db: DatabaseSync, bookId: string, hidden: boolean): void {
@@ -1326,6 +1384,70 @@ export function setSeriesShelf(db: DatabaseSync, seriesName: string, shelfName: 
     .prepare('UPDATE books SET shelf = ? WHERE series_name = ? COLLATE NOCASE')
     .run(cleanShelf, cleanSeries);
   return Number(res.changes ?? 0);
+}
+
+export function getBookCountsBatch(db: DatabaseSync): {
+  highlights: Map<string, number>;
+  vocab: Map<string, number>;
+  notes: Map<string, number>;
+  guides: Set<string>;
+  translatedChapters: Map<string, number>;
+  progressByBook: Map<string, number>;
+  chapterTitles: Map<string, string>;
+  glossaryByScope: Map<string, number>;
+} {
+  const toCountMap = (sql: string) => {
+    const m = new Map<string, number>();
+    for (const r of db.prepare(sql).all() as Array<{ k: string; cnt: number }>) {
+      m.set(r.k, r.cnt);
+    }
+    return m;
+  };
+  const highlights = toCountMap('SELECT book_id AS k, COUNT(*) AS cnt FROM highlights GROUP BY book_id');
+  const vocab = toCountMap('SELECT book_id AS k, COUNT(*) AS cnt FROM vocab GROUP BY book_id');
+  const notes = toCountMap('SELECT book_id AS k, COUNT(*) AS cnt FROM para_notes GROUP BY book_id');
+  const translatedChapters = toCountMap(
+    "SELECT book_id AS k, COUNT(DISTINCT chapter_index) AS cnt FROM translations WHERE lang = 'zh-TW' GROUP BY book_id",
+  );
+  const guides = new Set<string>(
+    (db.prepare("SELECT book_id FROM guides WHERE markdown != ''").all() as Array<{ book_id: string }>).map(
+      (r) => r.book_id,
+    ),
+  );
+  const progressByBook = new Map<string, number>();
+  for (const r of db.prepare('SELECT book_id, chapter_index FROM progress').all() as Array<{
+    book_id: string;
+    chapter_index: number;
+  }>) {
+    progressByBook.set(r.book_id, r.chapter_index);
+  }
+  const chapterTitles = new Map<string, string>();
+  for (const r of db
+    .prepare(
+      `SELECT p.book_id, c.title
+       FROM progress p
+       JOIN chapters c ON c.book_id = p.book_id AND c.chapter_index = p.chapter_index`,
+    )
+    .all() as Array<{ book_id: string; title: string }>) {
+    chapterTitles.set(r.book_id, r.title);
+  }
+  const glossaryByScope = new Map<string, number>();
+  for (const r of db
+    .prepare('SELECT scope_type, LOWER(scope_id) AS sid, COUNT(*) AS cnt FROM glossary_terms GROUP BY scope_type, LOWER(scope_id)')
+    .all() as Array<{ scope_type: string; sid: string; cnt: number }>) {
+    glossaryByScope.set(`${r.scope_type}:${r.sid}`, r.cnt);
+  }
+
+  return {
+    highlights,
+    vocab,
+    notes,
+    guides,
+    translatedChapters,
+    progressByBook,
+    chapterTitles,
+    glossaryByScope,
+  };
 }
 
 export function assignBookShelvesBatch(

@@ -64,7 +64,13 @@ function CoverFaceContent({ item }: { item: LibraryCard }) {
   );
 }
 
-function Hardcover3D({ item }: { item: LibraryCard }) {
+function Hardcover3D({
+  item,
+  onDismissContinue,
+}: {
+  item: LibraryCard;
+  onDismissContinue?: (e: MouseEvent) => void;
+}) {
   return (
     <div class="book-3d-stage">
       <div class="book-3d-object">
@@ -74,6 +80,15 @@ function Hardcover3D({ item }: { item: LibraryCard }) {
           <CoverFaceContent item={item} />
           <div class="book-spine-crease" />
           <div class="book-sheen" />
+          {onDismissContinue && (
+            <button
+              class="continue-dismiss-btn"
+              title="從繼續閱讀移出（保留閱讀進度）"
+              onClick={onDismissContinue}
+            >
+              <IconX size={11} />
+            </button>
+          )}
           {item.progress > 0 && (
             <div class="book-cover-progress">
               <div class="book-cover-progress-fill" style={{ width: `${item.progress}%` }} />
@@ -210,14 +225,16 @@ export function BookshelfView() {
 
     const hasQuery = searchQuery.trim().length > 0;
 
-    // Auto Lane 1: Continue Reading (books with reading progress or recently opened)
+    // Auto Lane 1: Continue Reading (books with reading progress, excluding dismissed ones)
     if (!hasQuery) {
-      const reading = filteredItems.filter((b) => b.progress > 0 && b.progress < 100);
+      const reading = filteredItems.filter(
+        (b) => !b.hideFromContinue && b.progress > 0 && b.progress < 100,
+      );
       const continueList =
         reading.length > 0
           ? reading
           : activeBook
-          ? filteredItems.filter((b) => b.bookId === activeBook.bookId)
+          ? filteredItems.filter((b) => !b.hideFromContinue && b.bookId === activeBook.bookId)
           : [];
       if (continueList.length > 0) {
         out.push({
@@ -327,6 +344,29 @@ export function BookshelfView() {
       );
     } catch (err: any) {
       showToast(`移動失敗：${err?.message || err}`);
+    }
+  };
+
+  const handleToggleHideContinue = async (item: LibraryCard, hide: boolean, e?: MouseEvent) => {
+    e?.stopPropagation();
+    // Optimistic UI update for instant feel
+    libraryItems.value = libraryItems.value.map((b) =>
+      b.bookId === item.bookId ? { ...b, hideFromContinue: hide } : b,
+    );
+    try {
+      const sc = await callTool('reader_library', {
+        action: 'hide_from_continue',
+        bookId: item.bookId,
+        hide,
+      });
+      syncLibraryResponse(sc);
+      showToast(
+        hide
+          ? `已將《${item.title}》移出繼續閱讀（進度仍保留）`
+          : `已將《${item.title}》加回繼續閱讀`,
+      );
+    } catch (err: any) {
+      showToast(`更新失敗：${err?.message || err}`);
     }
   };
 
@@ -948,7 +988,14 @@ export function BookshelfView() {
                               void openBook({ bookId: item.bookId });
                             }}
                           >
-                            <Hardcover3D item={item} />
+                            <Hardcover3D
+                              item={item}
+                              onDismissContinue={
+                                lane.isAuto
+                                  ? (e) => void handleToggleHideContinue(item, true, e)
+                                  : undefined
+                              }
+                            />
                             <div class="book-caption">
                               <div class="book-title" title={item.title}>
                                 {item.title}
@@ -1559,6 +1606,22 @@ export function BookshelfView() {
                   />
                 </div>
               </div>
+
+              {editingBook.progress > 0 && editingBook.progress < 100 && (
+                <div style="display:flex;align-items:center;justify-content:space-between;font-size:12px;color:var(--text-secondary)">
+                  <span>繼續閱讀列顯示</span>
+                  <button
+                    class="btn"
+                    onClick={() => {
+                      const nextHide = !editingBook.hideFromContinue;
+                      setEditingBook({ ...editingBook, hideFromContinue: nextHide });
+                      void handleToggleHideContinue(editingBook, nextHide);
+                    }}
+                  >
+                    {editingBook.hideFromContinue ? '加回繼續閱讀' : '暫時移出繼續閱讀'}
+                  </button>
+                </div>
+              )}
 
               <div
                 style="display:flex;align-items:center;justify-content:space-between;padding-top:8px;border-top:1px solid var(--border-primary)"

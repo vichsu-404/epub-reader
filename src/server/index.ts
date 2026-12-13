@@ -33,6 +33,7 @@ export async function createEpubReaderServer(argv = process.argv) {
   registerCompanionTools(server, { db, config, ranks, tts });
   registerAppTools(server, { db, config, ranks, tts, dictionary });
 
+  let cachedAppHtml: string | null = null;
   registerAppResource(
     server,
     'EPUB Reader App',
@@ -43,16 +44,21 @@ export async function createEpubReaderServer(argv = process.argv) {
       mimeType: RESOURCE_MIME_TYPE,
       _meta: { ui: { prefersBorder: false } },
     },
-    async () => ({
-      contents: [
-        {
-          uri: APP_URI,
-          mimeType: RESOURCE_MIME_TYPE,
-          text: fs.readFileSync(config.appHtmlPath, 'utf8'),
-          _meta: { ui: { prefersBorder: false } },
-        },
-      ],
-    }),
+    async () => {
+      if (cachedAppHtml === null) {
+        cachedAppHtml = fs.readFileSync(config.appHtmlPath, 'utf8');
+      }
+      return {
+        contents: [
+          {
+            uri: APP_URI,
+            mimeType: RESOURCE_MIME_TYPE,
+            text: cachedAppHtml,
+            _meta: { ui: { prefersBorder: false } },
+          },
+        ],
+      };
+    },
   );
 
   return { server, db, config, tts };

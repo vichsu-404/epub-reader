@@ -310,6 +310,32 @@ describe('MCP Server 15-tool integration', () => {
           ?.shelf,
       ).toBe('');
 
+      // 7b. Per-book bilingualMode isolation & hide_from_continue
+      await client.callTool({
+        name: 'reader_chapter',
+        arguments: { action: 'save_state', bookId, preferences: { bilingualMode: true } },
+      });
+      const openBook1Again = await client.callTool({
+        name: 'open_epub_reader',
+        arguments: { bookId },
+      });
+      expect((openBook1Again.structuredContent as any).preferences.bilingualMode).toBe(true);
+
+      const openBook2Again = await client.callTool({
+        name: 'open_epub_reader',
+        arguments: { bookId: bookId2 },
+      });
+      expect((openBook2Again.structuredContent as any).preferences.bilingualMode).toBe(false);
+
+      const hideRes = await client.callTool({
+        name: 'reader_library',
+        arguments: { action: 'hide_from_continue', bookId, hide: true },
+      });
+      expect(
+        ((hideRes.structuredContent as any).items as any[]).find((b) => b.bookId === bookId)
+          ?.hideFromContinue,
+      ).toBe(true);
+
       // 8. Export Markdown
       const expRes = await client.callTool({
         name: 'reader_annotations',

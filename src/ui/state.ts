@@ -20,6 +20,7 @@ export interface LibraryCard {
   seriesName: string;
   seriesIndex: number | null;
   shelf: string;
+  hideFromContinue: boolean;
   coverDataUrl: string | null;
   totalChapters: number;
   chapterIndex: number;

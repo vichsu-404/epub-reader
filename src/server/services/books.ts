@@ -9,6 +9,8 @@ import type { WordRanks } from '../../core/vocab/word-levels.ts';
 import {
   countBookParaNotes,
   findBookByFilePath,
+  getBookCountsBatch,
+  getBookCoverForShelf,
   getBookGuide,
   getBookMeta,
   getBookRow,
@@ -31,11 +33,13 @@ import {
   listVisibleBooks,
   listVocab,
   resolveLegacyBookId,
+  saveCoverThumbnail,
   saveProgress,
+  setBookBilingualMode,
   setLastBookId,
   touchBookOpened,
-  updatePreferences,
 } from '../../db/queries.ts';
+import { generateCoverThumbnail } from './thumbnails.ts';
 import { TTS_CATALOG } from '../../shared/tts-catalog.ts';
 import type {
   BookMeta,
@@ -70,6 +74,11 @@ export async function ensureBookIngested(db: DatabaseSync, filePath: string): Pr
     parsed,
     assembled,
   });
+
+  if (parsed.cover) {
+    const thumb = generateCoverThumbnail(parsed.cover.mediaType, parsed.cover.data);
+    saveCoverThumbnail(db, bookId, thumb.mediaType, thumb.base64);
+  }
 
   return bookId;
 }
@@ -200,7 +209,7 @@ export function buildOpenBookPayload(
       : guessStartChapter(meta);
 
   if (typeof overrides.bilingualMode === 'boolean') {
-    updatePreferences(db, { bilingualMode: overrides.bilingualMode });
+    setBookBilingualMode(db, bookId, overrides.bilingualMode);
   }
 
   touchBookOpened(db, bookId);
@@ -208,7 +217,11 @@ export function buildOpenBookPayload(
   saveProgress(db, bookId, { chapterIndex: targetChapter });
 
   const chapter = buildChapterPayload(db, bookId, targetChapter, ranks);
-  const preferences = getPreferences(db);
+  const bookRow = getBookRow(db, bookId);
+  const preferences = {
+    ...getPreferences(db),
+    bilingualMode: Boolean(bookRow?.bilingual_mode),
+  };
   const highlights = listHighlights(db, bookId);
   const vocab = listVocab(db, bookId);
   const bookGuide = getBookGuide(db, bookId);
@@ -246,36 +259,50 @@ export function buildOpenBookPayload(
 export function listLibraryCards(db: DatabaseSync, libraryDir: string) {
   const absLib = path.resolve(libraryDir);
   const books = listVisibleBooks(db);
+  const stats = getBookCountsBatch(db);
   const items = [];
   for (const b of books) {
-    const meta = getBookMeta(db, b.book_id, true);
-    if (!meta) continue;
-    const prog = getProgress(db, b.book_id);
+    const chapterIndex = stats.progressByBook.get(b.book_id) ?? 0;
     const progressPct =
-      meta.totalChapters > 1 ? Math.round((prog.chapterIndex / (meta.totalChapters - 1)) * 100) : 0;
-    const highlights = listHighlights(db, b.book_id);
-    const vocab = listVocab(db, b.book_id);
-    const guide = getBookGuide(db, b.book_id);
-    const glossary = listGlossaryTerms(db, b.book_id);
+      b.total_chapters > 1 ? Math.round((chapterIndex / (b.total_chapters - 1)) * 100) : 0;
+
+    let coverDataUrl: string | null = null;
+    const cov = getBookCoverForShelf(db, b.book_id);
+    if (cov) {
+      if (cov.hasThumb) {
+        coverDataUrl = `data:${cov.mediaType};base64,${cov.dataBase64}`;
+      } else {
+        const thumb = generateCoverThumbnail(cov.mediaType, cov.dataBase64);
+        saveCoverThumbnail(db, b.book_id, thumb.mediaType, thumb.base64);
+        coverDataUrl = `data:${thumb.mediaType};base64,${thumb.base64}`;
+      }
+    }
+
+    const seriesKey = (b.series_name ?? '').trim().toLowerCase();
+    const glossaryCount =
+      (seriesKey ? stats.glossaryByScope.get(`series:${seriesKey}`) ?? 0 : 0) +
+      (stats.glossaryByScope.get(`book:${b.book_id.toLowerCase()}`) ?? 0);
+
     items.push({
-      bookId: meta.bookId,
-      filePath: meta.filePath,
-      title: meta.title,
-      author: meta.author,
-      seriesName: meta.seriesName,
-      seriesIndex: meta.seriesIndex,
-      shelf: meta.shelf,
-      coverDataUrl: meta.coverDataUrl ?? null,
-      totalChapters: meta.totalChapters,
-      chapterIndex: prog.chapterIndex,
-      chapterTitle: meta.chapters[prog.chapterIndex]?.title ?? '',
+      bookId: b.book_id,
+      filePath: b.file_path,
+      title: b.title,
+      author: b.author,
+      seriesName: b.series_name ?? '',
+      seriesIndex: typeof b.series_index === 'number' ? b.series_index : null,
+      shelf: b.shelf ?? '',
+      hideFromContinue: Boolean(b.hide_from_continue),
+      coverDataUrl,
+      totalChapters: b.total_chapters,
+      chapterIndex,
+      chapterTitle: stats.chapterTitles.get(b.book_id) ?? '',
       progress: progressPct,
-      translatedChapters: meta.translationSummary?.translatedChapters ?? 0,
-      highlightsCount: highlights.length,
-      vocabCount: vocab.length,
-      notesCount: countBookParaNotes(db, b.book_id),
-      glossaryCount: glossary.terms.length,
-      hasGuide: Boolean(guide),
+      translatedChapters: stats.translatedChapters.get(b.book_id) ?? 0,
+      highlightsCount: stats.highlights.get(b.book_id) ?? 0,
+      vocabCount: stats.vocab.get(b.book_id) ?? 0,
+      notesCount: stats.notes.get(b.book_id) ?? 0,
+      glossaryCount,
+      hasGuide: stats.guides.has(b.book_id),
       sessionId: b.session_id,
       sessionTitle: b.session_title,
       isImported: path.resolve(b.file_path).startsWith(absLib + path.sep),

@@ -35,6 +35,37 @@ export function SelectionPopover({ onLookupWord }: SelectionPopoverProps) {
     }
   }, [commentMode]);
 
+  useEffect(() => {
+    if (!sel || !activeBook || !ch) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (target && (target.matches('input, textarea, select') || target.isContentEditable)) return;
+      const key = e.key.toLowerCase();
+      if (key === 'q') {
+        e.preventDefault();
+        e.stopPropagation();
+        addPendingQuote({
+          bookId: activeBook.bookId,
+          bookTitle: activeBook.title,
+          chapterIndex: ch.chapterIndex,
+          chapterTitle: ch.title,
+          paraIndex: sel.paraIndex,
+          text: sel.text,
+          comment: '',
+        });
+        activeSelection.value = null;
+        window.getSelection()?.removeAllRanges();
+      } else if (key === 'c') {
+        e.preventDefault();
+        e.stopPropagation();
+        setCommentMode(true);
+      }
+    };
+    document.addEventListener('keydown', onKeyDown, true);
+    return () => document.removeEventListener('keydown', onKeyDown, true);
+  }, [sel?.unitId, sel?.startOffset, sel?.endOffset, activeBook?.bookId, ch?.chapterIndex]);
+
   if (!sel || !activeBook || !ch) return null;
 
   const unitHls = ch.highlights.filter((h) => h.unitId === sel.unitId);
@@ -117,7 +148,7 @@ export function SelectionPopover({ onLookupWord }: SelectionPopoverProps) {
     clearSelection();
   };
 
-  const popWidth = commentMode ? 310 : 280;
+  const popWidth = commentMode ? 330 : 320;
   const left = Math.max(8, Math.min(sel.x - popWidth / 2, window.innerWidth - popWidth - 8));
   const top = Math.max(8, sel.y - (commentMode ? 96 : 54));
 
@@ -161,18 +192,20 @@ export function SelectionPopover({ onLookupWord }: SelectionPopoverProps) {
         <button
           class="btn"
           style="height:24px"
-          title="加入引用清單並掛載至對話輸入框（不會立即送出）"
+          title="加入 Quote（快捷鍵 Q，不會立即送出）"
           onClick={() => enqueueSelection('')}
         >
-          引用
+          <span>Quote</span>
+          <kbd class="kbd-hint">Q</kbd>
         </button>
         <button
           class={`btn ${commentMode ? 'btn-active' : 'btn-primary'}`}
           style="height:24px"
-          title="為這段加上備註或疑問，稍後一次提問"
+          title="為選取文字加上 Comment（快捷鍵 C，稍後一次提問）"
           onClick={() => setCommentMode((v) => !v)}
         >
-          備註
+          <span>Comment</span>
+          <kbd class={`kbd-hint ${commentMode ? '' : 'on-primary'}`}>C</kbd>
         </button>
       </div>
 
@@ -183,7 +216,7 @@ export function SelectionPopover({ onLookupWord }: SelectionPopoverProps) {
             class="selection-comment-input"
             type="text"
             value={commentText}
-            placeholder="輸入這段的疑問或備註（Enter 加入）…"
+            placeholder="輸入 Comment 或疑問（Enter 加入，Esc 取消）…"
             onInput={(e) => setCommentText((e.currentTarget as HTMLInputElement).value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
@@ -200,7 +233,7 @@ export function SelectionPopover({ onLookupWord }: SelectionPopoverProps) {
             style="height:26px;flex-shrink:0"
             onClick={() => enqueueSelection(commentText)}
           >
-            加入
+            Add
           </button>
         </div>
       )}

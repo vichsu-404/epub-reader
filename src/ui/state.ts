@@ -90,6 +90,19 @@ export interface PromptFallbackState {
   allowSendInCurrentChat?: boolean;
 }
 
+export interface UpdateStatus {
+  currentVersion: string;
+  latestVersion: string | null;
+  hasUpdate: boolean;
+  releaseUrl: string;
+  releaseName: string;
+  releaseNotes: string;
+  publishedAt: string | null;
+  checkedAt: number;
+  source: 'release' | 'main' | 'error';
+  error?: string;
+}
+
 export const view = signal<'bookshelf' | 'reader'>('reader');
 export const loadingMessage = signal<string | null>('準備載入書籍…');
 export const book = signal<BookMeta | null>(null);
@@ -126,6 +139,8 @@ export const toastText = signal<string | null>(null);
 export const draggingOver = signal<boolean>(false);
 export const pendingQuotes = signal<PendingQuoteItem[]>([]);
 export const quoteTrayOpen = signal<boolean>(false);
+export const penMode = signal<boolean>(false);
+export const penSettingsOpen = signal<boolean>(false);
 
 // Audiobook TTS signals
 export const ttsCatalog = signal<TtsCatalog>(TTS_CATALOG);
@@ -136,6 +151,8 @@ export const ttsPlaying = signal<boolean>(false);
 export const ttsLoading = signal<boolean>(false);
 export const ttsParaIndex = signal<number>(0);
 export const ttsStatusText = signal<string>('就緒');
+export const updateInfo = signal<UpdateStatus | null>(null);
+export const checkingUpdate = signal<boolean>(false);
 
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
 export function showToast(msg: string, durationMs = 2400): void {
@@ -144,6 +161,22 @@ export function showToast(msg: string, durationMs = 2400): void {
   toastTimer = setTimeout(() => {
     toastText.value = null;
   }, durationMs);
+}
+
+export function togglePenMode(force?: boolean): boolean {
+  const next = typeof force === 'boolean' ? force : !penMode.value;
+  penMode.value = next;
+  if (next) {
+    activeSelection.value = null;
+    activeDict.value = null;
+    editingHighlight.value = null;
+    window.getSelection()?.removeAllRanges();
+    showToast('閱讀筆模式已開啟（按 P 關閉，左鍵拖曳可跟讀）', 2600);
+  } else {
+    penSettingsOpen.value = false;
+    showToast('閱讀筆模式已關閉', 1800);
+  }
+  return next;
 }
 
 export function closeAllPopovers(): void {
@@ -155,6 +188,7 @@ export function closeAllPopovers(): void {
   activeParaNotes.value = null;
   ttsSettingsOpen.value = false;
   quoteTrayOpen.value = false;
+  penSettingsOpen.value = false;
 }
 
 export function applyThemeAttributes(prefs: Preferences): void {

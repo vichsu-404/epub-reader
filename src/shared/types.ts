@@ -4,6 +4,7 @@ export type BilingualLayout = 'stacked' | 'peek' | 'split';
 export type ThemeMode = 'system' | 'sepia' | 'dark';
 export type FontFamily = 'serif' | 'charter' | 'sans';
 export type DictAutoPronounce = 'off' | 'uk' | 'us';
+export type PenInkColor = 'blue' | 'amber' | 'green' | 'rose';
 export type TtsEngine = 'kokoro' | 'qwen3';
 export type WordMark = 'known' | 'learning';
 export type WordLevel = 'new' | 'learning';
@@ -45,6 +46,10 @@ export interface Preferences {
   ttsStyleQwen3: string;
   ttsSpeed: number;
   ttsReadChinese: boolean;
+  penColor: PenInkColor;
+  penWidth: number;
+  penOpacity: number;
+  penHoldMs: number;
 }
 
 export const DEFAULT_PREFERENCES: Preferences = {
@@ -67,6 +72,10 @@ export const DEFAULT_PREFERENCES: Preferences = {
   ttsStyleQwen3: 'narrator',
   ttsSpeed: 1.0,
   ttsReadChinese: false,
+  penColor: 'blue',
+  penWidth: 4,
+  penOpacity: 0.38,
+  penHoldMs: 1500,
 };
 
 export interface ChapterMeta {

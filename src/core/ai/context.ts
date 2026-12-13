@@ -100,7 +100,7 @@ export interface ModelContextTextBlock {
 }
 
 export function buildQuotePillLabel(item: QuoteContextItem): string {
-  const prefix = item.comment.trim() ? '備註' : '引用';
+  const prefix = item.comment.trim() ? 'Comment' : 'Quote';
   const compact = item.text.replace(/\s+/g, ' ').trim();
   const snippet = compact.length > 22 ? `${compact.slice(0, 21)}…` : compact;
   return `${prefix} · Ch.${item.chapterIndex + 1} [${item.paraIndex}] "${snippet}"`;

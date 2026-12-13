@@ -61,6 +61,7 @@ import {
   searchPublicBooks,
 } from '../services/library.ts';
 import { createDedicatedBookSession } from '../services/session.ts';
+import { checkForUpdates, resolveAppVersion } from '../services/updates.ts';
 import type { ServerDeps } from './companion-tools.ts';
 
 export interface AppToolsDeps extends ServerDeps {
@@ -69,6 +70,7 @@ export interface AppToolsDeps extends ServerDeps {
 
 export function registerAppTools(server: McpServer, deps: AppToolsDeps): void {
   const { db, config, ranks, tts, dictionary } = deps;
+  let cachedNewsreaderBase64: string | null = null;
 
   // 8. reader_library (App-only)
   registerAppTool(
@@ -92,6 +94,8 @@ export function registerAppTools(server: McpServer, deps: AppToolsDeps): void {
           'set_book_shelf',
           'set_series_shelf',
           'hide_from_continue',
+          'get_font',
+          'check_update',
           'search_public',
           'download_public',
         ]),
@@ -104,6 +108,7 @@ export function registerAppTools(server: McpServer, deps: AppToolsDeps): void {
         newName: z.string().optional(),
         shelfOrder: z.array(z.string()).optional(),
         hide: z.boolean().optional(),
+        force: z.boolean().optional(),
         chapterIndex: z.number().int().min(0).optional(),
         uploadId: z.string().optional(),
         fileName: z.string().optional(),
@@ -304,6 +309,45 @@ export function registerAppTools(server: McpServer, deps: AppToolsDeps): void {
               allSeries: listSeriesSummary(db),
               allShelves: listBookshelves(db),
             },
+          };
+        }
+        case 'get_font': {
+          if (cachedNewsreaderBase64 === null) {
+            if (config.newsreaderFontPath && fs.existsSync(config.newsreaderFontPath)) {
+              cachedNewsreaderBase64 = fs.readFileSync(config.newsreaderFontPath).toString('base64');
+            } else {
+              cachedNewsreaderBase64 = '';
+            }
+          }
+          if (!cachedNewsreaderBase64) {
+            return {
+              content: [{ type: 'text', text: 'Font unavailable.' }],
+              structuredContent: { ok: false },
+            };
+          }
+          return {
+            content: [{ type: 'text', text: 'Loaded Newsreader font.' }],
+            structuredContent: {
+              ok: true,
+              family: 'Newsreader',
+              weight: '300 700',
+              base64: cachedNewsreaderBase64,
+            },
+          };
+        }
+        case 'check_update': {
+          const currentVersion = resolveAppVersion(config.pluginRoot);
+          const info = await checkForUpdates(db, currentVersion, { force: Boolean(args.force) });
+          return {
+            content: [
+              {
+                type: 'text',
+                text: info.hasUpdate
+                  ? `Update available: v${info.currentVersion} -> v${info.latestVersion}`
+                  : `EPUB Reader v${info.currentVersion} is up to date.`,
+              },
+            ],
+            structuredContent: { ok: true, ...info },
           };
         }
         case 'search_public': {

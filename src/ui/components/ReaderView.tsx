@@ -18,10 +18,12 @@ import {
   jumpTarget,
   lightboxSrc,
   loadingMessage,
+  penMode,
   pendingScrollRatio,
   preferences,
   searchOpen,
   showToast,
+  togglePenMode,
   ttsOpen,
   view,
   wordMarks,
@@ -34,6 +36,7 @@ import {
   IconLibrary,
   IconMenu,
   IconMore,
+  IconPen,
   IconSearch,
   IconX,
 } from './Icons.tsx';
@@ -291,6 +294,13 @@ export function ReaderView({
             Aa
           </button>
           <button
+            class={`btn btn-ghost btn-icon ${penMode.value ? 'btn-active' : ''}`}
+            title="閱讀筆模式（快捷鍵 P）：視覺跟讀、左鍵拖曳不跳選單"
+            onClick={() => togglePenMode()}
+          >
+            <IconPen />
+          </button>
+          <button
             class={`btn btn-ghost btn-icon ${ttsOpen.value ? 'btn-active' : ''}`}
             title="有聲朗讀"
             onClick={() => (ttsOpen.value = !ttsOpen.value)}
@@ -382,7 +392,7 @@ export function ReaderView({
 
       <main
         ref={scrollRef}
-        class="reader-scroll"
+        class={`reader-scroll ${penMode.value ? 'pen-mode' : ''}`}
         onScroll={handleScroll}
         onPointerUp={onPointerUpSelection}
       >

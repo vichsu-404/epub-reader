@@ -20,6 +20,7 @@ import {
   buildBatchQuotePrompt,
   formatQuoteContextBlocks,
 } from '../src/core/ai/context.ts';
+import { compareSemver, resolveAppVersion } from '../src/server/services/updates.ts';
 
 async function buildSampleEpub(paraText = 'Natural selection acts slowly through countless generations.'): Promise<Uint8Array> {
   const zip = new JSZip();
@@ -268,8 +269,8 @@ describe('Highlights, Markdown, and Anti-Spoiler Context', () => {
 
     const blocks = formatQuoteContextBlocks(items);
     expect(blocks).toHaveLength(2);
-    expect(blocks[0]?._meta?.['com.google.antigravity/ui']?.label).toContain('引用 · Ch.1 [2]');
-    expect(blocks[1]?._meta?.['com.google.antigravity/ui']?.label).toContain('備註 · Ch.2 [1]');
+    expect(blocks[0]?._meta?.['com.google.antigravity/ui']?.label).toContain('Quote · Ch.1 [2]');
+    expect(blocks[1]?._meta?.['com.google.antigravity/ui']?.label).toContain('Comment · Ch.2 [1]');
     expect(blocks[1]?.text).toContain('備註／問題：這裡的語氣有伏筆嗎？');
 
     const prompt = buildBatchQuotePrompt(items, '請比較這兩段語氣');
@@ -278,5 +279,14 @@ describe('Highlights, Markdown, and Anti-Spoiler Context', () => {
     expect(prompt).toContain('這裡的語氣有伏筆嗎？');
     expect(prompt).toContain('請比較這兩段語氣');
     expect(prompt).not.toContain('This should be skipped');
+  });
+
+  it('compares semver versions and resolves local app version offline', () => {
+    expect(compareSemver('0.5.0', '0.4.1')).toBe(1);
+    expect(compareSemver('v0.10.0', '0.4.1')).toBe(1);
+    expect(compareSemver('v0.4.1', '0.4.1')).toBe(0);
+    expect(compareSemver('0.4.0', '0.4.1')).toBe(-1);
+    expect(compareSemver('1.0.0', '0.9.9')).toBe(1);
+    expect(resolveAppVersion(path.resolve(process.cwd(), 'src'))).toBe('0.4.2');
   });
 });

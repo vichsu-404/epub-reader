@@ -100,7 +100,7 @@ export function HighlightEditor() {
           </button>
           <button
             class="btn"
-            title="將這段劃線與筆記加入待提問清單"
+            title="加入 Quote / Comment 待提問清單（連同劃線筆記）"
             onClick={() => {
               addPendingQuote({
                 bookId: activeBook.bookId,
@@ -114,7 +114,7 @@ export function HighlightEditor() {
               editingHighlight.value = null;
             }}
           >
-            加入提問
+            Quote
           </button>
         </div>
         <div style="display:flex;gap:6px">

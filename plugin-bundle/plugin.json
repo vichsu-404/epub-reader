@@ -1,6 +1,6 @@
 {
   "name": "epub-reader",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "displayName": "EPUB Reader",
   "repository": "https://github.com/vichsu-404/epub-reader",
   "description": "Immersive AI reading studio for EPUB books: Preact + SQLite engine, drag-and-drop bookshelf, public-domain search, 3-mode bilingual view, 50k word-level highlighting (CSS Highlight API), English-English dictionary, dual-engine local MLX audiobooks, and anti-spoiler AI companion notes.",

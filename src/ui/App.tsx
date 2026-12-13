@@ -15,6 +15,7 @@ import { Drawer } from './components/Drawer.tsx';
 import { HighlightEditor } from './components/HighlightEditor.tsx';
 import { ParaNotesPopover } from './components/ParaNotesPopover.tsx';
 import { QuoteQueueBar } from './components/QuoteQueueBar.tsx';
+import { ReadingPenOverlay } from './components/ReadingPenOverlay.tsx';
 import { ReaderView } from './components/ReaderView.tsx';
 import { SearchOverlay } from './components/SearchOverlay.tsx';
 import { SelectionPopover } from './components/SelectionPopover.tsx';
@@ -32,11 +33,13 @@ import {
   editingHighlight,
   lightboxSrc,
   loadingMessage,
+  penMode,
   pendingScrollRatio,
   preferences,
   promptFallback,
   showToast,
   toastText,
+  togglePenMode,
   view,
 } from './state.ts';
 
@@ -51,10 +54,22 @@ export function App() {
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        const hadModal =
+          Boolean(
+            drawerOpen.value ||
+              lightboxSrc.value ||
+              promptFallback.value ||
+              activeSelection.value ||
+              activeDict.value ||
+              editingHighlight.value,
+          );
         closeAllPopovers();
         drawerOpen.value = false;
         lightboxSrc.value = null;
         promptFallback.value = null;
+        if (!hadModal && penMode.value) {
+          togglePenMode(false);
+        }
         return;
       }
       const target = e.target as HTMLElement | null;
@@ -90,6 +105,11 @@ export function App() {
           }
         };
 
+        if (e.key === 'p' || e.key === 'P') {
+          e.preventDefault();
+          togglePenMode();
+          return;
+        }
         if (e.key === 'ArrowDown' || e.key === 'j') {
           if (scroller) {
             e.preventDefault();
@@ -184,6 +204,10 @@ export function App() {
   };
 
   const handlePointerUpSelection = () => {
+    if (penMode.value) {
+      activeSelection.value = null;
+      return;
+    }
     const sel = window.getSelection();
     if (!sel || sel.isCollapsed || sel.rangeCount === 0) {
       activeSelection.value = null;
@@ -343,6 +367,7 @@ export function App() {
       <DictionaryCard />
       <ParaNotesPopover />
       <QuoteQueueBar />
+      <ReadingPenOverlay />
       <AudiobookPill playTriggerRef={playTriggerRef} />
 
       {lightboxSrc.value && (

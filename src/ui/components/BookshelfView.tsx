@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import {
   callTool,
+  checkAppUpdate,
+  copyTextResilient,
   openBook,
   refreshBookshelf,
   sendChatMessage,
@@ -11,18 +13,22 @@ import {
   allShelves,
   applyBookPayload,
   book,
+  checkingUpdate,
   libraryItems,
   showToast,
+  updateInfo,
   view,
 } from '../state.ts';
 import type { LibraryCard } from '../state.ts';
 import {
   IconChevronLeft,
   IconChevronRight,
+  IconMore,
   IconPlus,
   IconSearch,
   IconX,
 } from './Icons.tsx';
+import { Modal } from './Modal.tsx';
 
 const CLOTH_PALETTES: Array<{ bg: string; spine: string; accent: string }> = [
   { bg: '#253949', spine: '#1c2c39', accent: '#c9b38c' },
@@ -66,13 +72,17 @@ function CoverFaceContent({ item }: { item: LibraryCard }) {
 
 function Hardcover3D({
   item,
+  size = 'default',
+  onOpenEditor,
   onDismissContinue,
 }: {
   item: LibraryCard;
+  size?: 'default' | 'hero';
+  onOpenEditor?: (e: MouseEvent) => void;
   onDismissContinue?: (e: MouseEvent) => void;
 }) {
   return (
-    <div class="book-3d-stage">
+    <div class={`book-3d-stage ${size === 'hero' ? 'hero' : ''}`}>
       <div class="book-3d-object">
         <div class="book-back-board" />
         <div class="book-pages-edge" />
@@ -80,6 +90,15 @@ function Hardcover3D({
           <CoverFaceContent item={item} />
           <div class="book-spine-crease" />
           <div class="book-sheen" />
+          {onOpenEditor && (
+            <button
+              class="cover-action-btn"
+              title="編輯書架、系列或移除"
+              onClick={onOpenEditor}
+            >
+              <IconMore size={12} />
+            </button>
+          )}
           {onDismissContinue && (
             <button
               class="continue-dismiss-btn"
@@ -139,6 +158,7 @@ export function BookshelfView() {
   const suppressClickRef = useRef(false);
 
   const [searchQuery, setSearchQuery] = useState('');
+  const [activeShelfFilter, setActiveShelfFilter] = useState<string>('__all__');
   const [pubOpen, setPubOpen] = useState(false);
   const [pathOpen, setPathOpen] = useState(false);
   const [pubQuery, setPubQuery] = useState('');
@@ -149,6 +169,7 @@ export function BookshelfView() {
   // Modals
   const [activeSeriesModal, setActiveSeriesModal] = useState<string | null>(null);
   const [shelfManagerOpen, setShelfManagerOpen] = useState(false);
+  const [updateModalOpen, setUpdateModalOpen] = useState(false);
   const [newShelfName, setNewShelfName] = useState('');
   const [renamingShelf, setRenamingShelf] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
@@ -208,7 +229,41 @@ export function BookshelfView() {
     );
   }, [items, searchQuery]);
 
-  // Build ordered swimlanes: Continue Reading + Custom Physical Shelves + Unsorted (auto-hidden when empty)
+  // Continue Reading list (powering the Desk Hero spotlight)
+  const continueBooks = useMemo(() => {
+    const reading = items.filter(
+      (b) => !b.hideFromContinue && b.progress > 0 && b.progress < 100,
+    );
+    if (reading.length > 0) return reading;
+    if (activeBook) {
+      return items.filter((b) => !b.hideFromContinue && b.bookId === activeBook.bookId);
+    }
+    return [];
+  }, [items, activeBook?.bookId]);
+
+  const studyStats = useMemo(() => {
+    let highlights = 0;
+    let notes = 0;
+    let vocab = 0;
+    for (const b of items) {
+      highlights += b.highlightsCount;
+      notes += b.notesCount;
+      vocab += b.vocabCount;
+    }
+    return { highlights, notes, vocab };
+  }, [items]);
+
+  const shelfCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const s of shelves) counts.set(s.toLowerCase(), 0);
+    for (const b of items) {
+      const k = (b.shelf || '').toLowerCase();
+      if (k && counts.has(k)) counts.set(k, (counts.get(k) ?? 0) + 1);
+    }
+    return counts;
+  }, [items, shelves]);
+
+  // Build ordered physical shelf lanes (Continue Reading is now showcased in the Desk Hero)
   const lanes = useMemo(() => {
     const out: Array<{
       id: string;
@@ -224,30 +279,6 @@ export function BookshelfView() {
     }> = [];
 
     const hasQuery = searchQuery.trim().length > 0;
-
-    // Auto Lane 1: Continue Reading (books with reading progress, excluding dismissed ones)
-    if (!hasQuery) {
-      const reading = filteredItems.filter(
-        (b) => !b.hideFromContinue && b.progress > 0 && b.progress < 100,
-      );
-      const continueList =
-        reading.length > 0
-          ? reading
-          : activeBook
-          ? filteredItems.filter((b) => !b.hideFromContinue && b.bookId === activeBook.bookId)
-          : [];
-      if (continueList.length > 0) {
-        out.push({
-          id: 'lane-continue',
-          shelfKey: '__continue__',
-          title: '繼續閱讀',
-          subtitle: `${continueList.length} 冊進行中`,
-          isAuto: true,
-          entries: continueList.map((b) => ({ kind: 'book', book: b })),
-        });
-      }
-    }
-
     const shelfLowerSet = new Set(shelves.map((s) => s.toLowerCase()));
     const shelfKeys: string[] = [...shelves];
     const hasUnsorted = filteredItems.some(
@@ -257,6 +288,12 @@ export function BookshelfView() {
 
     for (const shelfKey of shelfKeys) {
       const isUnsorted = shelfKey === '';
+      if (!hasQuery && activeShelfFilter !== '__all__') {
+        if (activeShelfFilter === '__unsorted__' && !isUnsorted) continue;
+        if (activeShelfFilter !== '__unsorted__' && shelfKey.toLowerCase() !== activeShelfFilter.toLowerCase()) {
+          continue;
+        }
+      }
       const laneBooks = filteredItems.filter((b) =>
         isUnsorted
           ? !b.shelf || !shelfLowerSet.has(b.shelf.toLowerCase())
@@ -312,7 +349,7 @@ export function BookshelfView() {
     }
 
     return out;
-  }, [filteredItems, shelves, searchQuery, activeBook?.bookId]);
+  }, [filteredItems, shelves, searchQuery, activeShelfFilter]);
 
   const scrollLane = (laneId: string, dir: 1 | -1) => {
     const el = document.getElementById(laneId);
@@ -808,12 +845,10 @@ export function BookshelfView() {
             </button>
           )}
           <span>書房</span>
-          <span style="font-family:var(--font-ui);font-size:11.5px;color:var(--text-tertiary)">
-            {items.length} 冊
-          </span>
+          <span class="u-ui u-fs115 u-muted">{items.length} 冊</span>
         </div>
 
-        <div class="toolbar-right" style="gap:6px">
+        <div class="toolbar-right u-g6">
           <div class="shelf-search-box">
             <IconSearch size={12} />
             <input
@@ -845,191 +880,394 @@ export function BookshelfView() {
 
       <div class="shelf-scroll">
         {items.length === 0 ? (
-          <div class="drop-zone" onClick={() => fileInputRef.current?.click()}>
-            拖放 <strong>.epub</strong> 檔案至此，或點此選取電子書加入書房
+          <div class="study-empty-hero">
+            <div class="study-eyebrow">WARM PAPER STUDY</div>
+            <h1 class="study-empty-title">開始建立你的私人書房</h1>
+            <p class="study-empty-desc">
+              拖放本地 <strong>.epub</strong> 電子書至此，或搜尋 Project Gutenberg 公版書，隨時與 AI 伴讀、雙語對照與劃線筆記。
+            </p>
+            <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap">
+              <button class="btn btn-primary" onClick={() => fileInputRef.current?.click()}>
+                <IconPlus size={13} />
+                <span>匯入 .epub</span>
+              </button>
+              <button class="btn" onClick={() => setPubOpen(true)}>
+                探索公版書
+              </button>
+            </div>
           </div>
-        ) : lanes.length === 0 ? (
-          <div class="empty-state">找不到符合「{searchQuery}」的藏書</div>
         ) : (
-          lanes.map((lane, laneIdx) => {
-            const isDropTarget = !lane.isAuto && dragHoverShelf === lane.shelfKey;
-            return (
-              <section
-                key={lane.id}
-                class={`shelf-lane ${laneIdx === 0 ? 'first-lane' : ''} ${isDropTarget ? 'drop-target' : ''}`}
-                data-drop-shelf={!lane.isAuto ? lane.shelfKey : undefined}
-              >
-                <div class="shelf-lane-header">
-                  <div class="shelf-lane-title-wrap">
-                    <h2 class={`shelf-lane-title ${lane.isUnsorted ? 'muted' : ''}`}>
-                      {lane.title}
-                    </h2>
-                    <span class="shelf-lane-meta">{lane.subtitle}</span>
-                    {isDropTarget && <span class="shelf-lane-drop-pill">放開移入此排</span>}
-                  </div>
-                  <div class="shelf-lane-actions">
-                    {lane.isUnsorted && items.length > 0 && (
-                      <button
-                        class="text-link-btn"
-                        style="color:var(--accent-text)"
-                        onClick={() => void handleAiAutoClassify()}
+          <>
+            {/* Editorial Study Desk Hero — Featured Currently Reading + Up Next */}
+            {!searchQuery.trim() && activeShelfFilter === '__all__' && continueBooks.length > 0 && (() => {
+              const lead = continueBooks[0]!;
+              const upNext = continueBooks.slice(1, 5);
+              const metaTags: string[] = [];
+              if (lead.highlightsCount > 0) metaTags.push(`${lead.highlightsCount} 劃線`);
+              if (lead.notesCount > 0) metaTags.push(`${lead.notesCount} 筆記`);
+              if (lead.vocabCount > 0) metaTags.push(`${lead.vocabCount} 生字`);
+              if (lead.translatedChapters > 0) {
+                metaTags.push(`已譯 ${lead.translatedChapters}/${lead.totalChapters} 章`);
+              }
+              if (lead.hasGuide) metaTags.push('含伴讀指南');
+
+              return (
+                <section class={`desk-hero ${upNext.length > 0 ? 'has-upnext' : ''}`}>
+                  <div class="desk-lead">
+                    <div
+                      class="desk-lead-cover"
+                      onMouseMove={handleCardMouseMove}
+                      onClick={() => void openBook({ bookId: lead.bookId })}
+                    >
+                      <Hardcover3D item={lead} size="hero" />
+                    </div>
+
+                    <div class="desk-lead-info">
+                      <div class="study-eyebrow">
+                        <span>ON THE DESK · 正在閱讀</span>
+                        {lead.seriesName && (
+                          <span class="desk-series-tag">
+                            {lead.seriesName}
+                            {lead.seriesIndex != null ? ` #${lead.seriesIndex}` : ''}
+                          </span>
+                        )}
+                      </div>
+
+                      <h1
+                        class="desk-title"
+                        title={lead.title}
+                        onClick={() => void openBook({ bookId: lead.bookId })}
                       >
-                        AI 自動分類 →
-                      </button>
-                    )}
-                    {!lane.isAuto && !lane.isUnsorted && (
-                      <>
+                        {lead.title}
+                      </h1>
+
+                      {lead.author && <div class="desk-author">{lead.author}</div>}
+
+                      <div class="desk-progress-block">
+                        <div class="desk-progress-meta">
+                          <span class="desk-chapter-label" title={lead.chapterTitle}>
+                            Ch.{lead.chapterIndex + 1}/{lead.totalChapters}
+                            {lead.chapterTitle ? ` · ${lead.chapterTitle}` : ''}
+                          </span>
+                          <span class="desk-pct">{lead.progress}%</span>
+                        </div>
+                        <div class="desk-progress-track">
+                          <div
+                            class="desk-progress-fill"
+                            style={{ width: `${Math.max(2, lead.progress)}%` }}
+                          />
+                        </div>
+                      </div>
+
+                      {metaTags.length > 0 && (
+                        <div class="desk-telemetry">{metaTags.join(' · ')}</div>
+                      )}
+
+                      <div class="desk-actions">
                         <button
-                          class="text-link-btn"
-                          style="color:var(--accent-text)"
-                          onClick={() => setPickingShelf(lane.shelfKey)}
+                          class="btn btn-primary"
+                          style="height:30px;padding:0 14px"
+                          onClick={() => void openBook({ bookId: lead.bookId })}
                         >
-                          選書
+                          繼續閱讀
                         </button>
-                        <button class="text-link-btn" onClick={() => setShelfManagerOpen(true)}>
-                          管理
+                        <button
+                          class="btn"
+                          style="height:30px"
+                          onClick={(e) => openBookEditor(lead, e)}
+                        >
+                          書籍設定
                         </button>
-                      </>
-                    )}
+                        <button
+                          class="btn btn-ghost"
+                          style="height:30px;color:var(--text-tertiary)"
+                          title="移出書桌（保留閱讀進度）"
+                          onClick={(e) => void handleToggleHideContinue(lead, true, e)}
+                        >
+                          移出書桌
+                        </button>
+                      </div>
+                    </div>
                   </div>
+
+                  {upNext.length > 0 && (
+                    <aside class="desk-upnext">
+                      <div class="desk-upnext-head">
+                        <span class="study-eyebrow">UP NEXT · 稍後再讀</span>
+                        <span class="u-fs11 u-muted">{continueBooks.length - 1} 冊</span>
+                      </div>
+                      <div class="desk-upnext-list">
+                        {upNext.map((b) => (
+                          <div
+                            key={b.bookId}
+                            class="desk-upnext-row"
+                            onClick={() => void openBook({ bookId: b.bookId })}
+                          >
+                            <div class="desk-mini-cover">
+                              <CoverFaceContent item={b} />
+                            </div>
+                            <div class="desk-upnext-meta">
+                              <div class="desk-upnext-title" title={b.title}>
+                                {b.title}
+                              </div>
+                              <div class="desk-upnext-sub">
+                                Ch.{b.chapterIndex + 1}/{b.totalChapters} · {b.progress}%
+                              </div>
+                              <div class="desk-mini-track">
+                                <div class="desk-mini-fill" style={{ width: `${b.progress}%` }} />
+                              </div>
+                            </div>
+                            <button
+                              class="desk-upnext-dismiss"
+                              title="從繼續閱讀移出（保留進度）"
+                              onClick={(e) => void handleToggleHideContinue(b, true, e)}
+                            >
+                              <IconX size={11} />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </aside>
+                  )}
+                </section>
+              );
+            })()}
+
+            {/* Study Navigation Strip + Quiet Library Ledger */}
+            {!searchQuery.trim() && (
+              <div class="study-nav-bar">
+                <div class="study-nav-pills">
+                  <button
+                    class={`series-chip ${activeShelfFilter === '__all__' ? 'active' : ''}`}
+                    onClick={() => setActiveShelfFilter('__all__')}
+                  >
+                    全部書架 ({items.length})
+                  </button>
+                  {shelves.map((s) => {
+                    const cnt = shelfCounts.get(s.toLowerCase()) ?? 0;
+                    const isHoverDrop = dragHoverShelf === s;
+                    return (
+                      <button
+                        key={s}
+                        data-drop-shelf={s}
+                        class={`series-chip ${activeShelfFilter.toLowerCase() === s.toLowerCase() ? 'active' : ''} ${isHoverDrop ? 'drop-pill-active' : ''}`}
+                        onClick={() =>
+                          setActiveShelfFilter((prev) =>
+                            prev.toLowerCase() === s.toLowerCase() ? '__all__' : s,
+                          )
+                        }
+                      >
+                        {s} ({cnt})
+                      </button>
+                    );
+                  })}
+                  {unsortedCount > 0 && shelves.length > 0 && (
+                    <button
+                      data-drop-shelf=""
+                      class={`series-chip ${activeShelfFilter === '__unsorted__' ? 'active' : ''} ${dragHoverShelf === '' ? 'drop-pill-active' : ''}`}
+                      onClick={() =>
+                        setActiveShelfFilter((prev) =>
+                          prev === '__unsorted__' ? '__all__' : '__unsorted__',
+                        )
+                      }
+                    >
+                      未分類 ({unsortedCount})
+                    </button>
+                  )}
                 </div>
 
-                {lane.entries.length === 0 ? (
-                  <div class="shelf-empty-slot">
-                    此書架目前是空的——點右上「選書」勾選，或直接將書封拖曳至此。
-                  </div>
-                ) : (
-                  <div class="rail-wrap">
-                    <button
-                      class="rail-btn left"
-                      title="向左捲動"
-                      onClick={() => scrollLane(lane.id, -1)}
-                    >
-                      <IconChevronLeft size={13} />
-                    </button>
-                    <div id={lane.id} class="swimlane">
-                      {lane.entries.map((entry) => {
-                        if (entry.kind === 'series') {
-                          const { seriesName, books: sBooks } = entry;
-                          const lead =
-                            sBooks.find((b) => b.progress > 0 && b.progress < 100) ?? sBooks[0]!;
-                          const readingBook = sBooks.find(
-                            (b) => b.progress > 0 && b.progress < 100,
-                          );
-                          const status = readingBook
-                            ? `第 ${readingBook.seriesIndex ?? 1} 集 · ${readingBook.progress}%`
-                            : `共 ${sBooks.length} 集`;
-                          const dKey = `series:${seriesName}`;
-                          return (
-                            <div
-                              key={dKey}
-                              class={`shelf-item boxset-item ${draggingKey === dKey ? 'is-dragging' : ''}`}
-                              onMouseMove={handleCardMouseMove}
-                              onPointerDown={(e) =>
-                                startCardPointerDrag(e, {
-                                  type: 'series',
-                                  key: seriesName,
-                                  label: `${seriesName}（整套 ${sBooks.length} 冊）`,
-                                  coverItem: lead,
-                                })
-                              }
-                              onClick={() => {
-                                if (suppressClickRef.current) {
-                                  suppressClickRef.current = false;
-                                  return;
-                                }
-                                setActiveSeriesModal(seriesName);
-                              }}
+                <div class="study-ledger">
+                  {[
+                    `${items.length} 冊藏書`,
+                    studyStats.highlights > 0 ? `${studyStats.highlights} 劃線` : '',
+                    studyStats.notes > 0 ? `${studyStats.notes} 筆記` : '',
+                    studyStats.vocab > 0 ? `${studyStats.vocab} 生字` : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </div>
+              </div>
+            )}
+
+            {/* Physical Shelf Lanes with Architectural Ledges */}
+            {lanes.length === 0 ? (
+              <div class="empty-state">找不到符合「{searchQuery}」的藏書</div>
+            ) : (
+              lanes.map((lane, laneIdx) => {
+                const isDropTarget = !lane.isAuto && dragHoverShelf === lane.shelfKey;
+                const numLabel = String(laneIdx + 1).padStart(2, '0');
+                return (
+                  <section
+                    key={lane.id}
+                    class={`shelf-lane ${laneIdx === 0 ? 'first-lane' : ''} ${isDropTarget ? 'drop-target' : ''}`}
+                    data-drop-shelf={!lane.isAuto ? lane.shelfKey : undefined}
+                  >
+                    <div class="shelf-lane-header">
+                      <div class="shelf-lane-title-wrap">
+                        <span class="shelf-lane-num">{numLabel}</span>
+                        <h2 class={`shelf-lane-title ${lane.isUnsorted ? 'muted' : ''}`}>
+                          {lane.title}
+                        </h2>
+                        <span class="shelf-lane-meta">{lane.subtitle}</span>
+                        {isDropTarget && <span class="shelf-lane-drop-pill">放開移入此排</span>}
+                      </div>
+                      <div class="shelf-lane-actions">
+                        {lane.entries.length >= 4 && (
+                          <div class="lane-scroll-group">
+                            <button
+                              class="lane-scroll-btn"
+                              title="向左捲動"
+                              onClick={() => scrollLane(lane.id, -1)}
                             >
-                              <BoxSet3D books={sBooks} />
-                              <div class="book-caption">
-                                <div class="book-title" title={seriesName}>
-                                  {seriesName}
-                                </div>
-                                <div class="book-sub">
-                                  <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
-                                    {status}
-                                  </span>
-                                </div>
-                              </div>
-                            </div>
-                          );
-                        }
-
-                        const item = entry.book;
-                        const dKey = `book:${item.bookId}`;
-                        const subText =
-                          item.progress === 100
-                            ? '已讀完'
-                            : item.progress > 0
-                            ? `${item.progress}% · Ch.${item.chapterIndex + 1}/${item.totalChapters}`
-                            : item.seriesName
-                            ? `${item.seriesName}${item.seriesIndex != null ? ` #${item.seriesIndex}` : ''}`
-                            : item.author || `${item.totalChapters} 章`;
-
-                        return (
-                          <div
-                            key={`${lane.id}-${item.bookId}`}
-                            class={`shelf-item ${draggingKey === dKey ? 'is-dragging' : ''}`}
-                            onMouseMove={handleCardMouseMove}
-                            onPointerDown={(e) =>
-                              startCardPointerDrag(e, {
-                                type: 'book',
-                                key: item.bookId,
-                                label: item.title,
-                                coverItem: item,
-                              })
-                            }
-                            onClick={() => {
-                              if (suppressClickRef.current) {
-                                suppressClickRef.current = false;
-                                return;
-                              }
-                              void openBook({ bookId: item.bookId });
-                            }}
-                          >
-                            <Hardcover3D
-                              item={item}
-                              onDismissContinue={
-                                lane.isAuto
-                                  ? (e) => void handleToggleHideContinue(item, true, e)
-                                  : undefined
-                              }
-                            />
-                            <div class="book-caption">
-                              <div class="book-title" title={item.title}>
-                                {item.title}
-                              </div>
-                              <div class="book-sub">
-                                <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
-                                  {subText}
-                                </span>
-                                <button
-                                  class="text-link-btn"
-                                  style="flex-shrink:0"
-                                  title="編輯書架、系列或移除"
-                                  onClick={(e) => openBookEditor(item, e)}
-                                >
-                                  設定
-                                </button>
-                              </div>
-                            </div>
+                              <IconChevronLeft size={12} />
+                            </button>
+                            <button
+                              class="lane-scroll-btn"
+                              title="向右捲動"
+                              onClick={() => scrollLane(lane.id, 1)}
+                            >
+                              <IconChevronRight size={12} />
+                            </button>
                           </div>
-                        );
-                      })}
+                        )}
+                        {lane.isUnsorted && items.length > 0 && (
+                          <button
+                            class="text-link-btn u-accent"
+                            onClick={() => void handleAiAutoClassify()}
+                          >
+                            AI 自動分類 →
+                          </button>
+                        )}
+                        {!lane.isAuto && !lane.isUnsorted && (
+                          <>
+                            <button
+                              class="text-link-btn u-accent"
+                              onClick={() => setPickingShelf(lane.shelfKey)}
+                            >
+                              選書
+                            </button>
+                            <button class="text-link-btn" onClick={() => setShelfManagerOpen(true)}>
+                              管理
+                            </button>
+                          </>
+                        )}
+                      </div>
                     </div>
-                    <button
-                      class="rail-btn right"
-                      title="向右捲動"
-                      onClick={() => scrollLane(lane.id, 1)}
-                    >
-                      <IconChevronRight size={13} />
-                    </button>
-                  </div>
-                )}
-              </section>
-            );
-          })
+
+                    {lane.entries.length === 0 ? (
+                      <div class="shelf-empty-slot">
+                        此書架目前是空的——點右上「選書」勾選，或直接將書封拖曳至此。
+                      </div>
+                    ) : (
+                      <div class="shelf-stage-wrap">
+                        <div id={lane.id} class="swimlane">
+                          {lane.entries.map((entry) => {
+                            if (entry.kind === 'series') {
+                              const { seriesName, books: sBooks } = entry;
+                              const lead =
+                                sBooks.find((b) => b.progress > 0 && b.progress < 100) ?? sBooks[0]!;
+                              const readingBook = sBooks.find(
+                                (b) => b.progress > 0 && b.progress < 100,
+                              );
+                              const status = readingBook
+                                ? `第 ${readingBook.seriesIndex ?? 1} 集 · ${readingBook.progress}%`
+                                : `共 ${sBooks.length} 集`;
+                              const dKey = `series:${seriesName}`;
+                              return (
+                                <div
+                                  key={dKey}
+                                  class={`shelf-item boxset-item ${draggingKey === dKey ? 'is-dragging' : ''}`}
+                                  onMouseMove={handleCardMouseMove}
+                                  onPointerDown={(e) =>
+                                    startCardPointerDrag(e, {
+                                      type: 'series',
+                                      key: seriesName,
+                                      label: `${seriesName}（整套 ${sBooks.length} 冊）`,
+                                      coverItem: lead,
+                                    })
+                                  }
+                                  onClick={() => {
+                                    if (suppressClickRef.current) {
+                                      suppressClickRef.current = false;
+                                      return;
+                                    }
+                                    setActiveSeriesModal(seriesName);
+                                  }}
+                                >
+                                  <BoxSet3D books={sBooks} />
+                                  <div class="book-caption">
+                                    <div class="book-title" title={seriesName}>
+                                      {seriesName}
+                                    </div>
+                                    <div class="book-sub">
+                                      <span class="u-trunc">{status}</span>
+                                    </div>
+                                  </div>
+                                </div>
+                              );
+                            }
+
+                            const item = entry.book;
+                            const dKey = `book:${item.bookId}`;
+                            const subText =
+                              item.progress === 100
+                                ? '已讀完'
+                                : item.progress > 0
+                                ? `${item.progress}% · Ch.${item.chapterIndex + 1}/${item.totalChapters}`
+                                : item.seriesName
+                                ? `${item.seriesName}${item.seriesIndex != null ? ` #${item.seriesIndex}` : ''}`
+                                : item.author || `${item.totalChapters} 章`;
+
+                            return (
+                              <div
+                                key={`${lane.id}-${item.bookId}`}
+                                class={`shelf-item ${draggingKey === dKey ? 'is-dragging' : ''}`}
+                                onMouseMove={handleCardMouseMove}
+                                onPointerDown={(e) =>
+                                  startCardPointerDrag(e, {
+                                    type: 'book',
+                                    key: item.bookId,
+                                    label: item.title,
+                                    coverItem: item,
+                                  })
+                                }
+                                onClick={() => {
+                                  if (suppressClickRef.current) {
+                                    suppressClickRef.current = false;
+                                    return;
+                                  }
+                                  void openBook({ bookId: item.bookId });
+                                }}
+                              >
+                                <Hardcover3D
+                                  item={item}
+                                  onOpenEditor={(e) => openBookEditor(item, e)}
+                                />
+                                <div class="book-caption">
+                                  <div class="book-title" title={item.title}>
+                                    {item.title}
+                                  </div>
+                                  <div class="book-sub">
+                                    <span class="u-trunc">{subText}</span>
+                                    {item.translatedChapters > 0 && (
+                                      <span class="book-mini-tag" title={`已翻譯 ${item.translatedChapters} 章`}>
+                                        譯
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                        <div class="shelf-ledge" aria-hidden="true" />
+                      </div>
+                    )}
+                  </section>
+                );
+              })
+            )}
+          </>
         )}
 
         {draggingKey && (
@@ -1041,23 +1279,44 @@ export function BookshelfView() {
           </div>
         )}
 
-        <div class="drop-zone" onClick={() => fileInputRef.current?.click()}>
-          拖放新的 <strong>.epub</strong> 檔案至此，或點此從電腦匯入
-        </div>
+        {/* Calm Editorial Acquire Footer */}
+        <footer class="study-acquire-footer">
+          <div class="study-acquire-bar">
+            <span class="study-acquire-label">擴充藏書</span>
+            <div class="study-acquire-actions">
+              <button class="btn" onClick={() => fileInputRef.current?.click()}>
+                <IconPlus size={12} />
+                <span>匯入 .epub（或直接拖放）</span>
+              </button>
+              <button
+                class={`btn ${pubOpen ? 'btn-active' : ''}`}
+                onClick={() => {
+                  setPubOpen(!pubOpen);
+                  if (!pubOpen) setPathOpen(false);
+                }}
+              >
+                探索公版書
+              </button>
+              <button
+                class={`btn ${pathOpen ? 'btn-active' : ''}`}
+                onClick={() => {
+                  setPathOpen(!pathOpen);
+                  if (!pathOpen) setPubOpen(false);
+                }}
+              >
+                從本機路徑開啟
+              </button>
+            </div>
+          </div>
 
-        <div class="shelf-section">
-          <button class="shelf-section-toggle" onClick={() => setPubOpen(!pubOpen)}>
-            <span>探索公版書（Project Gutenberg）</span>
-            <span>{pubOpen ? '−' : '+'}</span>
-          </button>
           {pubOpen && (
-            <div class="shelf-section-body">
+            <div class="shelf-section-body study-acquire-panel">
               <div class="input-row">
                 <input
                   class="text-input"
                   type="text"
                   value={pubQuery}
-                  placeholder="搜尋英文書名或作者，例如 Darwin、Meditations…"
+                  placeholder="搜尋 Project Gutenberg 英文書名或作者，例如 Darwin、Meditations…"
                   onInput={(e) => setPubQuery((e.currentTarget as HTMLInputElement).value)}
                   onKeyDown={(e) => e.key === 'Enter' && void handleSearchPublic()}
                 />
@@ -1071,9 +1330,9 @@ export function BookshelfView() {
               </div>
               {pubResults.map((item) => (
                 <div key={item.id} class="pub-item">
-                  <div style="min-width:0;flex:1">
-                    <div style="font-weight:500">{item.title}</div>
-                    <div style="font-size:11.5px;color:var(--text-tertiary)">
+                  <div class="u-flex1">
+                    <div class="u-fw5">{item.title}</div>
+                    <div class="u-fs115 u-muted">
                       {item.author} · {item.downloadCount.toLocaleString()} 次下載
                     </div>
                   </div>
@@ -1084,15 +1343,9 @@ export function BookshelfView() {
               ))}
             </div>
           )}
-        </div>
 
-        <div class="shelf-section">
-          <button class="shelf-section-toggle" onClick={() => setPathOpen(!pathOpen)}>
-            <span>從本機路徑開啟</span>
-            <span>{pathOpen ? '−' : '+'}</span>
-          </button>
           {pathOpen && (
-            <div class="shelf-section-body">
+            <div class="shelf-section-body study-acquire-panel">
               <div class="input-row">
                 <input
                   class="text-input"
@@ -1102,13 +1355,30 @@ export function BookshelfView() {
                   onInput={(e) => setLocalPath((e.currentTarget as HTMLInputElement).value)}
                   onKeyDown={(e) => e.key === 'Enter' && void handleOpenLocalPath()}
                 />
-                <button class="btn" onClick={() => void handleOpenLocalPath()}>
+                <button class="btn btn-primary" onClick={() => void handleOpenLocalPath()}>
                   開啟
                 </button>
               </div>
             </div>
           )}
-        </div>
+
+          <div class="study-colophon">
+            <span>Warm Paper Study</span>
+            <button
+              class={`colophon-btn ${updateInfo.value?.hasUpdate ? 'has-update' : ''}`}
+              title="查看版本與檢查更新"
+              onClick={() => setUpdateModalOpen(true)}
+            >
+              {updateInfo.value?.hasUpdate && <span class="update-dot" aria-hidden="true" />}
+              <span>
+                EPUB Reader · v{updateInfo.value?.currentVersion ?? '0.4.2'}
+                {updateInfo.value?.hasUpdate && updateInfo.value.latestVersion
+                  ? ` · 有新版 v${updateInfo.value.latestVersion}`
+                  : ''}
+              </span>
+            </button>
+          </div>
+        </footer>
       </div>
 
       {/* =====================================================================
@@ -1264,387 +1534,444 @@ export function BookshelfView() {
           2. Manage Physical Shelves Modal (Create, Drag-Reorder, Rename, Delete)
          ===================================================================== */}
       {shelfManagerOpen && (
-        <div class="shelf-modal-backdrop" onClick={() => setShelfManagerOpen(false)}>
-          <div class="shelf-modal narrow" onClick={(e) => e.stopPropagation()}>
-            <div class="shelf-modal-head">
-              <div>
-                <h2 style="font-family:var(--font-serif);font-size:16px;font-weight:400;margin:0">
-                  整理書架
-                </h2>
-                <div style="font-size:11.5px;color:var(--text-tertiary);margin-top:2px">
-                  拖曳「⋮⋮」調整書架順序，或點「選書」勾選藏書
-                </div>
-              </div>
-              <button
-                class="btn btn-ghost btn-icon"
-                onClick={() => setShelfManagerOpen(false)}
-              >
-                <IconX size={14} />
-              </button>
-            </div>
-
-            <div class="shelf-modal-body" style="padding:14px;display:flex;flex-direction:column;gap:12px">
-              <div class="input-row">
-                <input
-                  class="text-input"
-                  type="text"
-                  value={newShelfName}
-                  placeholder="新增書架名稱（例如：冒險小說、科學經典）…"
-                  onInput={(e) => setNewShelfName((e.currentTarget as HTMLInputElement).value)}
-                  onKeyDown={(e) => e.key === 'Enter' && void handleCreateShelf(newShelfName)}
-                />
-                <button
-                  class="btn btn-primary"
-                  onClick={() => void handleCreateShelf(newShelfName)}
-                >
-                  新增
-                </button>
-              </div>
-
-              {shelves.length === 0 ? (
-                <div class="shelf-empty-slot">
-                  尚未建立自訂書架。輸入上方名稱新增，或點下方讓 AI 自動分類。
-                </div>
-              ) : (
-                <div style="border:1px solid var(--border-primary);border-radius:var(--radius);overflow:hidden;background:var(--bg-elevated)">
-                  {shelves.map((s, idx) => {
-                    const cnt = items.filter(
-                      (b) => b.shelf.toLowerCase() === s.toLowerCase(),
-                    ).length;
-                    const isRen = renamingShelf === s;
-                    const isDrag = draggingShelfIdx === idx;
-                    const dropBefore =
-                      shelfDropIndicator?.idx === idx && !shelfDropIndicator.after;
-                    const dropAfter =
-                      shelfDropIndicator?.idx === idx && shelfDropIndicator.after;
-                    return (
-                      <div
-                        key={s}
-                        data-shelf-row-idx={idx}
-                        class={`shelf-mgr-row ${isDrag ? 'is-dragging' : ''} ${dropBefore ? 'drop-before' : ''} ${dropAfter ? 'drop-after' : ''}`}
-                        onPointerDown={(e) => !isRen && startShelfRowDrag(e, idx)}
-                      >
-                        <div style="display:flex;align-items:center;gap:8px;min-width:0;flex:1">
-                          <span style="color:var(--text-tertiary);letter-spacing:-1px;font-size:13px">
-                            ⋮⋮
-                          </span>
-                          {isRen ? (
-                            <input
-                              class="text-input"
-                              style="height:26px"
-                              type="text"
-                              value={renameDraft}
-                              onInput={(e) =>
-                                setRenameDraft((e.currentTarget as HTMLInputElement).value)
-                              }
-                              onKeyDown={(e) => {
-                                if (e.key === 'Enter') void handleRenameShelf(s, renameDraft);
-                                if (e.key === 'Escape') setRenamingShelf(null);
-                              }}
-                            />
-                          ) : (
-                            <>
-                              <span style="font-family:var(--font-serif);font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
-                                {s}
-                              </span>
-                              <span style="font-size:11px;color:var(--text-tertiary)">
-                                ({cnt} 冊)
-                              </span>
-                            </>
-                          )}
-                        </div>
-                        <div style="display:flex;align-items:center;gap:8px;flex-shrink:0">
-                          {isRen ? (
-                            <button
-                              class="text-link-btn"
-                              style="color:var(--accent-text)"
-                              onClick={() => void handleRenameShelf(s, renameDraft)}
-                            >
-                              儲存
-                            </button>
-                          ) : (
-                            <>
-                              <button
-                                class="text-link-btn"
-                                style="color:var(--accent-text)"
-                                onClick={() => {
-                                  setShelfManagerOpen(false);
-                                  setPickingShelf(s);
-                                }}
-                              >
-                                選書
-                              </button>
-                              <button
-                                class="text-link-btn"
-                                onClick={() => {
-                                  setRenamingShelf(s);
-                                  setRenameDraft(s);
-                                }}
-                              >
-                                改名
-                              </button>
-                              <button
-                                class="text-link-btn danger"
-                                onClick={() => void handleDeleteShelf(s)}
-                              >
-                                刪除
-                              </button>
-                            </>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-
-              <div
-                style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-radius:var(--radius);border:1px solid var(--border-primary);background:var(--bg-secondary)"
-              >
-                <div style="font-size:11.5px;color:var(--text-secondary)">
-                  {unsortedCount > 0
-                    ? `有 ${unsortedCount} 本未分類書籍（刪書架會退回未分類）`
-                    : '所有書籍已完成歸類'}
-                </div>
-                <button class="btn btn-primary" onClick={() => void handleAiAutoClassify()}>
-                  AI 自動分類
-                </button>
-              </div>
-            </div>
+        <Modal
+          narrow
+          title="整理書架"
+          subtitle="拖曳「⋮⋮」調整書架順序，或點「選書」勾選藏書"
+          bodyClass="u-modal-pad"
+          onClose={() => setShelfManagerOpen(false)}
+        >
+          <div class="input-row">
+            <input
+              class="text-input"
+              type="text"
+              value={newShelfName}
+              placeholder="新增書架名稱（例如：冒險小說、科學經典）…"
+              onInput={(e) => setNewShelfName((e.currentTarget as HTMLInputElement).value)}
+              onKeyDown={(e) => e.key === 'Enter' && void handleCreateShelf(newShelfName)}
+            />
+            <button
+              class="btn btn-primary"
+              onClick={() => void handleCreateShelf(newShelfName)}
+            >
+              新增
+            </button>
           </div>
-        </div>
+
+          {shelves.length === 0 ? (
+            <div class="shelf-empty-slot">
+              尚未建立自訂書架。輸入上方名稱新增，或點下方讓 AI 自動分類。
+            </div>
+          ) : (
+            <div class="u-modal-card">
+              {shelves.map((s, idx) => {
+                const cnt = items.filter(
+                  (b) => b.shelf.toLowerCase() === s.toLowerCase(),
+                ).length;
+                const isRen = renamingShelf === s;
+                const isDrag = draggingShelfIdx === idx;
+                const dropBefore =
+                  shelfDropIndicator?.idx === idx && !shelfDropIndicator.after;
+                const dropAfter =
+                  shelfDropIndicator?.idx === idx && shelfDropIndicator.after;
+                return (
+                  <div
+                    key={s}
+                    data-shelf-row-idx={idx}
+                    class={`shelf-mgr-row ${isDrag ? 'is-dragging' : ''} ${dropBefore ? 'drop-before' : ''} ${dropAfter ? 'drop-after' : ''}`}
+                    onPointerDown={(e) => !isRen && startShelfRowDrag(e, idx)}
+                  >
+                    <div class="u-row u-g8 u-flex1">
+                      <span class="u-muted u-fs13" style="letter-spacing:-1px">⋮⋮</span>
+                      {isRen ? (
+                        <input
+                          class="text-input"
+                          style="height:26px"
+                          type="text"
+                          value={renameDraft}
+                          onInput={(e) =>
+                            setRenameDraft((e.currentTarget as HTMLInputElement).value)
+                          }
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') void handleRenameShelf(s, renameDraft);
+                            if (e.key === 'Escape') setRenamingShelf(null);
+                          }}
+                        />
+                      ) : (
+                        <>
+                          <span class="u-serif u-fs135 u-trunc">{s}</span>
+                          <span class="u-fs11 u-muted">({cnt} 冊)</span>
+                        </>
+                      )}
+                    </div>
+                    <div class="u-row u-g8 u-shrink0">
+                      {isRen ? (
+                        <button
+                          class="text-link-btn u-accent"
+                          onClick={() => void handleRenameShelf(s, renameDraft)}
+                        >
+                          儲存
+                        </button>
+                      ) : (
+                        <>
+                          <button
+                            class="text-link-btn u-accent"
+                            onClick={() => {
+                              setShelfManagerOpen(false);
+                              setPickingShelf(s);
+                            }}
+                          >
+                            選書
+                          </button>
+                          <button
+                            class="text-link-btn"
+                            onClick={() => {
+                              setRenamingShelf(s);
+                              setRenameDraft(s);
+                            }}
+                          >
+                            改名
+                          </button>
+                          <button
+                            class="text-link-btn danger"
+                            onClick={() => void handleDeleteShelf(s)}
+                          >
+                            刪除
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          <div class="u-modal-banner">
+            <div class="u-fs115 u-sec">
+              {unsortedCount > 0
+                ? `有 ${unsortedCount} 本未分類書籍（刪書架會退回未分類）`
+                : '所有書籍已完成歸類'}
+            </div>
+            <button class="btn btn-primary" onClick={() => void handleAiAutoClassify()}>
+              AI 自動分類
+            </button>
+          </div>
+        </Modal>
       )}
 
       {/* =====================================================================
           3. Per-Shelf Book Picker Modal (Check/Uncheck books & series)
          ===================================================================== */}
       {pickingShelf && (
-        <div class="shelf-modal-backdrop" onClick={() => setPickingShelf(null)}>
-          <div class="shelf-modal narrow" onClick={(e) => e.stopPropagation()}>
-            <div class="shelf-modal-head">
-              <div>
-                <div style="font-size:11px;color:var(--text-tertiary)">勾選收錄至此書架的藏書</div>
-                <h2 style="font-family:var(--font-serif);font-size:16px;font-weight:400;margin:2px 0 0">
-                  {pickingShelf}
-                </h2>
+        <Modal
+          narrow
+          eyebrow="勾選收錄至此書架的藏書"
+          title={pickingShelf}
+          headerRight={
+            <button class="btn btn-primary u-shrink0" onClick={() => setPickingShelf(null)}>
+              完成
+            </button>
+          }
+          onClose={() => setPickingShelf(null)}
+        >
+          {pickerEntries.map((entry) => {
+            const isOn = entry.currentShelf.toLowerCase() === pickingShelf.toLowerCase();
+            return (
+              <div
+                key={`${entry.type}:${entry.key}`}
+                class={`picker-row ${isOn ? 'checked' : ''}`}
+                onClick={() =>
+                  void assignItemToShelf(entry.type, entry.key, isOn ? '' : pickingShelf)
+                }
+              >
+                <input
+                  type="checkbox"
+                  checked={isOn}
+                  style="accent-color:var(--accent);cursor:pointer"
+                  onChange={() => {}}
+                />
+                <div class="episode-thumb" style="width:28px;height:42px">
+                  <CoverFaceContent item={entry.coverItem} />
+                </div>
+                <div class="u-flex1">
+                  <div class="u-serif u-fs13 u-trunc">{entry.title}</div>
+                  <div class="u-fs11 u-muted">{entry.sub}</div>
+                </div>
+                <span class={`u-fs11 u-shrink0 ${isOn ? 'u-accent' : 'u-muted'}`}>
+                  {isOn
+                    ? '已放入'
+                    : entry.currentShelf
+                    ? `目前：${entry.currentShelf}`
+                    : '未分類'}
+                </span>
               </div>
-              <button class="btn btn-primary" onClick={() => setPickingShelf(null)}>
-                完成
-              </button>
-            </div>
-            <div class="shelf-modal-body">
-              {pickerEntries.map((entry) => {
-                const isOn = entry.currentShelf.toLowerCase() === pickingShelf.toLowerCase();
-                return (
-                  <div
-                    key={`${entry.type}:${entry.key}`}
-                    class={`picker-row ${isOn ? 'checked' : ''}`}
-                    onClick={() =>
-                      void assignItemToShelf(entry.type, entry.key, isOn ? '' : pickingShelf)
-                    }
-                  >
-                    <input
-                      type="checkbox"
-                      checked={isOn}
-                      style="accent-color:var(--accent);cursor:pointer"
-                      onChange={() => {}}
-                    />
-                    <div class="episode-thumb" style="width:28px;height:42px">
-                      <CoverFaceContent item={entry.coverItem} />
-                    </div>
-                    <div style="min-width:0;flex:1">
-                      <div style="font-family:var(--font-serif);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
-                        {entry.title}
-                      </div>
-                      <div style="font-size:11px;color:var(--text-tertiary)">{entry.sub}</div>
-                    </div>
-                    <span
-                      style={`font-size:11px;flex-shrink:0;color:${isOn ? 'var(--accent-text)' : 'var(--text-tertiary)'}`}
-                    >
-                      {isOn
-                        ? '已放入'
-                        : entry.currentShelf
-                        ? `目前：${entry.currentShelf}`
-                        : '未分類'}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        </div>
+            );
+          })}
+        </Modal>
       )}
 
       {/* =====================================================================
           4. Create New Shelf for Dragged Item / Series Modal
          ===================================================================== */}
       {creatingShelfFor && (
-        <div class="shelf-modal-backdrop" onClick={() => setCreatingShelfFor(null)}>
-          <div class="shelf-modal narrow" onClick={(e) => e.stopPropagation()}>
-            <div class="shelf-modal-head">
-              <div>
-                <div style="font-size:11px;color:var(--text-tertiary)">建立新書架並移入</div>
-                <div style="font-family:var(--font-serif);font-size:14.5px;margin-top:2px">
-                  {creatingShelfFor.label}
-                </div>
-              </div>
-              <button
-                class="btn btn-ghost btn-icon"
-                onClick={() => setCreatingShelfFor(null)}
-              >
-                <IconX size={14} />
-              </button>
-            </div>
-            <div class="shelf-modal-body" style="padding:14px;display:flex;flex-direction:column;gap:10px">
-              <input
-                class="text-input"
-                type="text"
-                value={createForDraft}
-                placeholder="輸入新書架名稱（例如：睡前輕鬆讀、2026 必讀）"
-                onInput={(e) => setCreateForDraft((e.currentTarget as HTMLInputElement).value)}
-                onKeyDown={(e) => e.key === 'Enter' && void handleCreateShelfForTarget()}
-              />
-              <div style="display:flex;justify-content:flex-end;gap:6px">
-                <button class="btn" onClick={() => setCreatingShelfFor(null)}>
-                  取消
-                </button>
-                <button
-                  class="btn btn-primary"
-                  onClick={() => void handleCreateShelfForTarget()}
-                >
-                  建立並移入
-                </button>
-              </div>
-            </div>
+        <Modal
+          narrow
+          eyebrow="建立新書架並移入"
+          title={creatingShelfFor.label}
+          bodyClass="u-modal-pad"
+          onClose={() => setCreatingShelfFor(null)}
+        >
+          <input
+            class="text-input"
+            type="text"
+            value={createForDraft}
+            placeholder="輸入新書架名稱（例如：睡前輕鬆讀、2026 必讀）"
+            onInput={(e) => setCreateForDraft((e.currentTarget as HTMLInputElement).value)}
+            onKeyDown={(e) => e.key === 'Enter' && void handleCreateShelfForTarget()}
+          />
+          <div class="u-end u-g6">
+            <button class="btn" onClick={() => setCreatingShelfFor(null)}>
+              取消
+            </button>
+            <button
+              class="btn btn-primary"
+              onClick={() => void handleCreateShelfForTarget()}
+            >
+              建立並移入
+            </button>
           </div>
-        </div>
+        </Modal>
       )}
 
       {/* =====================================================================
           5. Book Settings Modal (Shelf + Series + Remove)
          ===================================================================== */}
       {editingBook && (
-        <div class="shelf-modal-backdrop" onClick={() => setEditingBook(null)}>
-          <div class="shelf-modal narrow" onClick={(e) => e.stopPropagation()}>
-            <div class="shelf-modal-head">
-              <div style="min-width:0">
-                <div style="font-size:11px;color:var(--text-tertiary)">書籍設定</div>
-                <div style="font-family:var(--font-serif);font-size:15px;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
-                  《{editingBook.title}》
-                </div>
-              </div>
-              <button class="btn btn-ghost btn-icon" onClick={() => setEditingBook(null)}>
-                <IconX size={14} />
+        <Modal
+          narrow
+          eyebrow="書籍設定"
+          title={`《${editingBook.title}》`}
+          bodyClass="u-modal-pad"
+          onClose={() => setEditingBook(null)}
+        >
+          <div>
+            <div class="u-fs115 u-sec" style="margin-bottom:5px">
+              所屬書架（實體單一歸屬）
+            </div>
+            <div class="u-wrap u-g5" style="margin-bottom:6px">
+              {shelves.map((s) => (
+                <button
+                  key={s}
+                  class={`series-chip ${shelfDraft.toLowerCase() === s.toLowerCase() ? 'active' : ''}`}
+                  onClick={() => setShelfDraft(s)}
+                >
+                  {s}
+                </button>
+              ))}
+              <button
+                class={`series-chip ${shelfDraft === '' ? 'active' : ''}`}
+                onClick={() => setShelfDraft('')}
+              >
+                未分類
               </button>
             </div>
-            <div class="shelf-modal-body" style="padding:14px;display:flex;flex-direction:column;gap:12px">
-              <div>
-                <div style="font-size:11.5px;color:var(--text-secondary);margin-bottom:5px">
-                  所屬書架（實體單一歸屬）
-                </div>
-                <div style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:6px">
-                  {shelves.map((s) => (
-                    <button
-                      key={s}
-                      class={`series-chip ${shelfDraft.toLowerCase() === s.toLowerCase() ? 'active' : ''}`}
-                      onClick={() => setShelfDraft(s)}
-                    >
-                      {s}
-                    </button>
-                  ))}
+            <input
+              class="text-input"
+              style="width:100%"
+              type="text"
+              value={shelfDraft}
+              placeholder="或輸入新書架名稱（留空代表未分類）"
+              onInput={(e) => setShelfDraft((e.currentTarget as HTMLInputElement).value)}
+            />
+          </div>
+
+          <div>
+            <div class="u-fs115 u-sec" style="margin-bottom:5px">
+              所屬系列（同系列自動收成套書盒並共用譯名表）
+            </div>
+            {seriesList.length > 0 && (
+              <div class="u-wrap u-g5" style="margin-bottom:6px">
+                {seriesList.map((s) => (
                   <button
-                    class={`series-chip ${shelfDraft === '' ? 'active' : ''}`}
-                    onClick={() => setShelfDraft('')}
+                    key={s.seriesName}
+                    class={`series-chip ${seriesDraft === s.seriesName ? 'active' : ''}`}
+                    onClick={() => setSeriesDraft(s.seriesName)}
                   >
-                    未分類
+                    {s.seriesName}
                   </button>
-                </div>
-                <input
-                  class="text-input"
-                  style="width:100%"
-                  type="text"
-                  value={shelfDraft}
-                  placeholder="或輸入新書架名稱（留空代表未分類）"
-                  onInput={(e) => setShelfDraft((e.currentTarget as HTMLInputElement).value)}
-                />
+                ))}
               </div>
-
-              <div>
-                <div style="font-size:11.5px;color:var(--text-secondary);margin-bottom:5px">
-                  所屬系列（同系列自動收成套書盒並共用譯名表）
-                </div>
-                {seriesList.length > 0 && (
-                  <div style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:6px">
-                    {seriesList.map((s) => (
-                      <button
-                        key={s.seriesName}
-                        class={`series-chip ${seriesDraft === s.seriesName ? 'active' : ''}`}
-                        onClick={() => setSeriesDraft(s.seriesName)}
-                      >
-                        {s.seriesName}
-                      </button>
-                    ))}
-                  </div>
-                )}
-                <div class="input-row">
-                  <input
-                    class="text-input"
-                    type="text"
-                    value={seriesDraft}
-                    placeholder="系列名稱（留空為單行本）"
-                    onInput={(e) => setSeriesDraft((e.currentTarget as HTMLInputElement).value)}
-                  />
-                  <input
-                    class="text-input"
-                    style="max-width:74px"
-                    type="number"
-                    min="1"
-                    step="1"
-                    value={seriesIdxDraft}
-                    placeholder="第幾集"
-                    onInput={(e) => setSeriesIdxDraft((e.currentTarget as HTMLInputElement).value)}
-                  />
-                </div>
-              </div>
-
-              {editingBook.progress > 0 && editingBook.progress < 100 && (
-                <div style="display:flex;align-items:center;justify-content:space-between;font-size:12px;color:var(--text-secondary)">
-                  <span>繼續閱讀列顯示</span>
-                  <button
-                    class="btn"
-                    onClick={() => {
-                      const nextHide = !editingBook.hideFromContinue;
-                      setEditingBook({ ...editingBook, hideFromContinue: nextHide });
-                      void handleToggleHideContinue(editingBook, nextHide);
-                    }}
-                  >
-                    {editingBook.hideFromContinue ? '加回繼續閱讀' : '暫時移出繼續閱讀'}
-                  </button>
-                </div>
-              )}
-
-              <div
-                style="display:flex;align-items:center;justify-content:space-between;padding-top:8px;border-top:1px solid var(--border-primary)"
-              >
-                <button
-                  class="btn btn-danger"
-                  onClick={() => void handleRemoveBook(editingBook.bookId)}
-                >
-                  {confirmRemoveId === editingBook.bookId ? '再次點擊確認移除' : '移除本書'}
-                </button>
-                <div style="display:flex;gap:6px">
-                  <button class="btn" onClick={() => setEditingBook(null)}>
-                    取消
-                  </button>
-                  <button class="btn btn-primary" onClick={() => void saveBookEdits()}>
-                    儲存設定
-                  </button>
-                </div>
-              </div>
+            )}
+            <div class="input-row">
+              <input
+                class="text-input"
+                type="text"
+                value={seriesDraft}
+                placeholder="系列名稱（留空為單行本）"
+                onInput={(e) => setSeriesDraft((e.currentTarget as HTMLInputElement).value)}
+              />
+              <input
+                class="text-input"
+                style="max-width:74px"
+                type="number"
+                min="1"
+                step="1"
+                value={seriesIdxDraft}
+                placeholder="第幾集"
+                onInput={(e) => setSeriesIdxDraft((e.currentTarget as HTMLInputElement).value)}
+              />
             </div>
           </div>
-        </div>
+
+          {editingBook.progress > 0 && editingBook.progress < 100 && (
+            <div class="u-between u-fs12 u-sec">
+              <span>繼續閱讀列顯示</span>
+              <button
+                class="btn"
+                onClick={() => {
+                  const nextHide = !editingBook.hideFromContinue;
+                  setEditingBook({ ...editingBook, hideFromContinue: nextHide });
+                  void handleToggleHideContinue(editingBook, nextHide);
+                }}
+              >
+                {editingBook.hideFromContinue ? '加回繼續閱讀' : '暫時移出繼續閱讀'}
+              </button>
+            </div>
+          )}
+
+          <div
+            class="u-between"
+            style="padding-top:8px;border-top:1px solid var(--border-primary)"
+          >
+            <button
+              class="btn btn-danger"
+              onClick={() => void handleRemoveBook(editingBook.bookId)}
+            >
+              {confirmRemoveId === editingBook.bookId ? '再次點擊確認移除' : '移除本書'}
+            </button>
+            <div class="u-row u-g6">
+              <button class="btn" onClick={() => setEditingBook(null)}>
+                取消
+              </button>
+              <button class="btn btn-primary" onClick={() => void saveBookEdits()}>
+                儲存設定
+              </button>
+            </div>
+          </div>
+        </Modal>
       )}
+
+      {/* =====================================================================
+          6. Colophon Version & Lightweight Safe Update Modal
+         ===================================================================== */}
+      {updateModalOpen && (() => {
+        const info = updateInfo.value;
+        const isChecking = checkingUpdate.value;
+        const curVer = info?.currentVersion ?? '0.4.2';
+        const statusText = isChecking
+          ? '正在檢查最新版本…'
+          : !info
+          ? '尚未檢查'
+          : info.source === 'error'
+          ? `無法連線至 GitHub（${info.error || '網路錯誤'}）`
+          : info.hasUpdate && info.latestVersion
+          ? `發現新版本 v${info.latestVersion}`
+          : '目前已是最新版本';
+        const repoUrl = info?.releaseUrl || 'https://github.com/vichsu-404/epub-reader';
+
+        const handleManualCheck = async () => {
+          const res = await checkAppUpdate(true);
+          if (!res || res.source === 'error') {
+            showToast('檢查失敗，請確認網路連線');
+          } else if (res.hasUpdate && res.latestVersion) {
+            showToast(`發現新版本 v${res.latestVersion}`);
+          } else {
+            showToast(`目前已是最新版本（v${res.currentVersion}）`);
+          }
+        };
+
+        const handleCopyUpdateCmd = async () => {
+          const ok = await copyTextResilient('git pull && npm run deploy -- --strict-size');
+          showToast(ok ? '已複製更新指令' : '請手動複製：git pull && npm run deploy -- --strict-size');
+        };
+
+        const handleAskAiUpdate = async () => {
+          setUpdateModalOpen(false);
+          await sendChatMessage(
+            '請幫我把 EPUB Reader 更新到最新版本（檢查 GitHub 最新版、拉取更新、執行測試與 npm run deploy -- --strict-size，並重載 MCP Server）。',
+            '更新 EPUB Reader',
+          );
+        };
+
+        return (
+          <Modal
+            narrow
+            eyebrow="COLOPHON · 版本與更新"
+            title={`EPUB Reader · v${curVer}`}
+            subtitle={
+              info?.checkedAt
+                ? `上次檢查：${new Date(info.checkedAt).toLocaleString()}`
+                : '點擊下方按鈕檢查 GitHub 最新版本'
+            }
+            bodyClass="u-modal-pad"
+            onClose={() => setUpdateModalOpen(false)}
+          >
+            <div class="u-modal-banner">
+              <div class="u-flex1">
+                <div class={`u-fs12 u-fw5 ${info?.hasUpdate ? 'u-accent' : ''}`}>
+                  {statusText}
+                </div>
+                {info?.releaseName && info.source === 'release' && (
+                  <div class="u-fs11 u-muted u-mt2">{info.releaseName}</div>
+                )}
+              </div>
+              <button
+                class="btn u-shrink0"
+                disabled={isChecking}
+                onClick={() => void handleManualCheck()}
+              >
+                {isChecking ? '檢查中…' : '立即檢查更新'}
+              </button>
+            </div>
+
+            {info?.hasUpdate && info.releaseNotes && (
+              <div>
+                <div class="u-fs115 u-sec" style="margin-bottom:5px">更新說明</div>
+                <div class="update-notes-box">{info.releaseNotes}</div>
+              </div>
+            )}
+
+            <div class="u-fs115 u-muted">
+              GitHub：{' '}
+              <a
+                href={repoUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                class="u-accent"
+                style="text-decoration:underline;word-break:break-all"
+              >
+                {repoUrl}
+              </a>
+            </div>
+
+            <div
+              class="u-between u-g6"
+              style="padding-top:8px;border-top:1px solid var(--border-primary)"
+            >
+              <button class="btn" onClick={() => void handleCopyUpdateCmd()}>
+                複製更新指令
+              </button>
+              <button
+                class={`btn ${info?.hasUpdate ? 'btn-primary' : ''}`}
+                onClick={() => void handleAskAiUpdate()}
+              >
+                請 AI 幫我更新
+              </button>
+            </div>
+          </Modal>
+        );
+      })()}
     </section>
   );
 }

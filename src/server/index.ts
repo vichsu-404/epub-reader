@@ -7,6 +7,7 @@ import { migrateLegacyDataIfNeeded } from '../db/migrate-v01.ts';
 import { resolveServerConfig } from './config.ts';
 import { DictionaryService } from './services/dictionary.ts';
 import { TtsService } from './services/tts.ts';
+import { resolveAppVersion } from './services/updates.ts';
 import { loadWordRanks } from './services/vocab-ranks.ts';
 import { registerAppTools } from './tools/app-tools.ts';
 import { APP_URI, registerCompanionTools } from './tools/companion-tools.ts';
@@ -27,13 +28,13 @@ export async function createEpubReaderServer(argv = process.argv) {
 
   const server = new McpServer({
     name: 'epub-reader',
-    version: '0.2.0',
+    version: resolveAppVersion(config.pluginRoot),
   });
 
   registerCompanionTools(server, { db, config, ranks, tts });
   registerAppTools(server, { db, config, ranks, tts, dictionary });
 
-  let cachedAppHtml: string | null = null;
+  let cachedAppHtml: { mtimeMs: number; html: string } | null = null;
   registerAppResource(
     server,
     'EPUB Reader App',
@@ -45,15 +46,19 @@ export async function createEpubReaderServer(argv = process.argv) {
       _meta: { ui: { prefersBorder: false } },
     },
     async () => {
-      if (cachedAppHtml === null) {
-        cachedAppHtml = fs.readFileSync(config.appHtmlPath, 'utf8');
+      const mtimeMs = fs.statSync(config.appHtmlPath).mtimeMs;
+      if (cachedAppHtml === null || cachedAppHtml.mtimeMs !== mtimeMs) {
+        cachedAppHtml = {
+          mtimeMs,
+          html: fs.readFileSync(config.appHtmlPath, 'utf8'),
+        };
       }
       return {
         contents: [
           {
             uri: APP_URI,
             mimeType: RESOURCE_MIME_TYPE,
-            text: cachedAppHtml,
+            text: cachedAppHtml.html,
             _meta: { ui: { prefersBorder: false } },
           },
         ],

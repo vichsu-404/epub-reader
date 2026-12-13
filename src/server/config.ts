@@ -13,6 +13,7 @@ export interface ServerConfig {
   ttsCacheDir: string;
   pluginRoot: string;
   appHtmlPath: string;
+  newsreaderFontPath: string | null;
   enRanksPath: string | null;
   ttsPython: string | null;
   ttsWorker: string | null;
@@ -52,6 +53,14 @@ export function resolveServerConfig(argv = process.argv): ServerConfig {
       path.join(pluginRoot, 'dist/app.html'),
     ]) || path.join(__dirname, 'app.html');
 
+  const newsreaderFontPath = firstExisting([
+    process.env.EPUB_READER_FONT_NEWSREADER,
+    path.join(__dirname, 'newsreader.woff2'),
+    path.join(pluginRoot, 'dist/newsreader.woff2'),
+    path.join(pluginRoot, 'src/ui/fonts/newsreader.woff2'),
+    path.join(pluginRoot, '../src/ui/fonts/newsreader.woff2'),
+  ]);
+
   const enRanksPath = firstExisting([
     process.env.EPUB_READER_RANKS,
     path.join(__dirname, 'en-ranks.txt'),
@@ -80,6 +89,7 @@ export function resolveServerConfig(argv = process.argv): ServerConfig {
     ttsCacheDir,
     pluginRoot,
     appHtmlPath,
+    newsreaderFontPath,
     enRanksPath,
     ttsPython,
     ttsWorker,

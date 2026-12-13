@@ -14,6 +14,7 @@ import { caretOffsetFromPoint } from '../hooks/text-offset.ts';
 import {
   activeParaNotes,
   editingHighlight,
+  penMode,
   preferences,
   ttsOpen,
   ttsParaIndex,
@@ -121,6 +122,7 @@ export function ParagraphView({
     .join(' ');
 
   const handleUnitClick = (e: MouseEvent) => {
+    if (penMode.value) return;
     if (!preferences.value.clickWordLookup) return;
     // Ignore if user dragged a text selection
     const sel = window.getSelection();
@@ -192,6 +194,7 @@ export function ParagraphView({
                 class={`epub-hl ${seg.color}`}
                 title={hl?.note ? `筆記：${hl.note}` : '點擊編輯劃線筆記'}
                 onClick={(e) => {
+                  if (penMode.value) return;
                   e.stopPropagation();
                   if (hl) editingHighlight.value = hl;
                 }}

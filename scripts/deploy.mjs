@@ -93,8 +93,16 @@ if (copyIfExists(workerSrc, path.join(bundleDistDir, 'tts-worker.py'))) {
   fs.chmodSync(path.join(bundleDistDir, 'tts-worker.py'), 0o755);
 }
 
-// Copy vocabulary rank table if present
+// Copy vocabulary rank table and UI fonts if present
 copyIfExists(path.join(rootDir, 'data/en-ranks.txt'), path.join(bundleDistDir, 'en-ranks.txt'));
+copyIfExists(
+  path.join(rootDir, 'src/ui/fonts/newsreader.woff2'),
+  path.join(distDir, 'newsreader.woff2'),
+);
+copyIfExists(
+  path.join(rootDir, 'src/ui/fonts/newsreader.woff2'),
+  path.join(bundleDistDir, 'newsreader.woff2'),
+);
 
 console.log(`✅ Synced plugin-bundle at ${bundleDir}`);
 

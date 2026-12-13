@@ -336,6 +336,16 @@ describe('MCP Server 15-tool integration', () => {
           ?.hideFromContinue,
       ).toBe(true);
 
+      // 7c. Async Newsreader font delivery
+      const fontRes = await client.callTool({
+        name: 'reader_library',
+        arguments: { action: 'get_font' },
+      });
+      const fontData = fontRes.structuredContent as any;
+      expect(fontData.ok).toBe(true);
+      expect(fontData.family).toBe('Newsreader');
+      expect(fontData.base64.length).toBeGreaterThan(50000);
+
       // 8. Export Markdown
       const expRes = await client.callTool({
         name: 'reader_annotations',

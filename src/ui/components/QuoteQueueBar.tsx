@@ -88,6 +88,9 @@ export function QuoteQueueBar() {
                       checked={item.selected}
                       onChange={() => togglePendingQuote(item.id)}
                     />
+                    <span class="badge-pill" style="font-size:10px;padding:0 5px">
+                      {item.comment.trim() ? 'Comment' : 'Quote'}
+                    </span>
                     <span class="quote-tray-loc">
                       Ch.{item.chapterIndex + 1} · [{item.paraIndex}]
                     </span>
@@ -108,7 +111,7 @@ export function QuoteQueueBar() {
                   class="quote-tray-comment"
                   type="text"
                   value={item.comment}
-                  placeholder="補充備註或問題（選填）…"
+                  placeholder="補充 Comment 或疑問（選填）…"
                   onInput={(e) =>
                     updatePendingQuoteComment(item.id, (e.currentTarget as HTMLInputElement).value)
                   }

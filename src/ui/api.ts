@@ -8,7 +8,7 @@ import {
   formatQuoteContextBlocks,
 } from '../core/ai/context.ts';
 import type { Preferences } from '../shared/types.ts';
-import type { PendingQuoteItem } from './state.ts';
+import type { PendingQuoteItem, UpdateStatus } from './state.ts';
 import {
   allSeries,
   allShelves,
@@ -18,6 +18,7 @@ import {
   canMessage,
   canUpdateContext,
   chapter,
+  checkingUpdate,
   drawerOpen,
   drawerTab,
   libraryItems,
@@ -29,6 +30,7 @@ import {
   showToast,
   ttsAvailable,
   ttsCatalog,
+  updateInfo,
   view,
   wordMarks,
 } from './state.ts';
@@ -36,6 +38,43 @@ import {
 export const mcpApp = new McpAppBridge({ name: 'EPUB Reader', version: '0.2.0' });
 
 let connected = false;
+let fontRequested = false;
+
+function loadNewsreaderFontAsync(): void {
+  if (fontRequested || typeof FontFace === 'undefined' || !document.fonts) return;
+  fontRequested = true;
+  callTool('reader_library', { action: 'get_font' })
+    .then(async (sc) => {
+      if (!sc?.ok || typeof sc.base64 !== 'string') return;
+      const bin = atob(sc.base64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+      const face = new FontFace(sc.family || 'Newsreader', bytes.buffer, {
+        style: 'normal',
+        weight: sc.weight || '300 700',
+        display: 'swap',
+      });
+      await face.load();
+      document.fonts.add(face);
+    })
+    .catch(() => {});
+}
+
+export async function checkAppUpdate(force = false): Promise<UpdateStatus | null> {
+  checkingUpdate.value = true;
+  try {
+    const sc = await callTool('reader_library', { action: 'check_update', force });
+    if (sc?.currentVersion) {
+      updateInfo.value = sc as UpdateStatus;
+      return sc as UpdateStatus;
+    }
+    return null;
+  } catch {
+    return null;
+  } finally {
+    checkingUpdate.value = false;
+  }
+}
 
 export async function connectHost(): Promise<void> {
   if (connected) return;
@@ -68,6 +107,9 @@ export async function connectHost(): Promise<void> {
       if (typeof sc?.available === 'boolean') ttsAvailable.value = sc.available;
     })
     .catch(() => {});
+
+  loadNewsreaderFontAsync();
+  void checkAppUpdate(false);
 }
 
 export async function callTool(name: string, args: Record<string, unknown>): Promise<any> {
@@ -143,11 +185,11 @@ export function addPendingQuote(
   pendingQuotes.value = next;
   syncPendingQuotesToHost(next);
   const selectedCount = next.filter((i) => i.selected).length;
-  const kind = added.comment ? '備註' : '引用';
+  const kind = added.comment ? 'Comment' : 'Quote';
   showToast(
     canUpdateContext.value
-      ? `已加入${kind}並掛載至左側輸入框（已選 ${selectedCount} 則）`
-      : `已加入${kind}清單（已選 ${selectedCount} 則）`,
+      ? `已加入 ${kind} 並掛載至左側輸入框（已選 ${selectedCount} 則）`
+      : `已加入 ${kind} 清單（已選 ${selectedCount} 則）`,
   );
   return added;
 }

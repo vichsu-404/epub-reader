@@ -1,18 +1,19 @@
-# EPUB Reader (Antigravity Plugin)
+# EPUB Reader（Antigravity 伴讀外掛）
 
 > [!NOTE]
-> **本專案為個人測試與開發用途（Personal / Experimental）**。
-> 目前主要在 macOS（Apple Silicon）環境下開發與自用測試，介面、資料庫 schema 與工具參數仍可能隨時調整，不保證向後相容或完整跨平台支援，歡迎自由試用與修改。
+> **本專案為個人測試與開發用途**。
+> 目前主要在 macOS（Apple Silicon）環境下開發與自用測試，介面、資料庫結構與工具參數仍可能隨時調整，不保證向後相容或完整跨平台支援，歡迎自由試用與修改。
 
-一套搭配 [Google Antigravity](https://antigravity.google/) 使用的本地 AI EPUB 伴讀 Plugin（MCP App + Preact + Node.js 內建 `node:sqlite`）。
+一套搭配 [Google Antigravity](https://antigravity.google/) 使用的本機 AI EPUB 伴讀 Plugin（MCP App + Preact + Node.js 內建 `node:sqlite`）。
 
 ## 主要功能
 
-- **書房與 EPUB 匯入**：支援拖曳匯入本地 `.epub` 與公版書搜尋，內建系列分組與進度追蹤。
-- **三模式中英雙語閱讀**：支援純原文、中英對照、譯文檢視，並可由 Antigravity 逐章翻譯寫入本地資料庫。
-- **系列共享詞彙表（Glossary）**：同一系列書籍可共用人物、地名與專有名詞譯名，翻譯與伴讀自動套用。
-- **50k 詞頻生字高亮與字典**：使用 CSS Highlight API 標示高階詞彙，點擊查英英字典並收錄至生字本。
-- **防劇透 AI 伴讀與筆記**：AI 僅讀取目前章節之前的進度摘要，支援段落筆記釘選、劃線與 Markdown 匯出。
+- **橫向書房與系列管理**：支援拖曳匯入本機 `.epub` 與公版書搜尋；提供「繼續閱讀」、自訂書架分類、拖曳整理、3D 系列盒裝與快速縮圖快取。
+- **三模式中英雙語閱讀**：支援純原文、中英對照、譯文檢視（每本書獨立記憶雙語開關），並可由 Antigravity 逐章翻譯寫入本機資料庫。
+- **多則引用／備註一次提問**：反白選字後可先點「引用」或「備註」加入待提問清單，即時同步成 Antigravity 對話輸入框的原生引用標籤（pill），支援多則勾選、編輯後一次發問。
+- **系列共享詞彙表**：同一系列書籍可共用人物、地名與專有名詞譯名，翻譯與伴讀自動維持一致。
+- **50k 詞頻生字高亮與字典**：使用 CSS Highlight API 標示進階詞彙，點擊即查英英字典並收錄至生字本。
+- **防劇透 AI 伴讀與筆記**：AI 僅讀取目前章節之前的進度摘要，支援段落筆記釘選、四色螢光筆劃線與 Markdown 匯出。
 - **本機 MLX 有聲書（選配）**：Apple Silicon 可選配 `mlx-audio`（Kokoro-82M / Qwen3-TTS）進行離線語音朗讀。
 
 ## 環境需求
@@ -36,7 +37,7 @@ npm run deploy
 2. 將 MCP Server 打包成單檔 `dist/server.mjs`（esbuild，執行時不需 `node_modules`）。
 3. 同步靜態資源至 `plugin-bundle/`，並安裝到 `~/.gemini/config/plugins/epub-reader/`。
 
-安裝完成後，Antigravity 會自動偵測並載入 `epub-reader` plugin（若先前已有開啟中的 session，可重啟 MCP Server 或開新對話生效）。
+安裝完成後，Antigravity 會自動偵測並載入 `epub-reader` plugin（若先前已有開啟中的對話，可重啟 MCP Server 或開新對話生效）。
 
 > **個人資料存放位置**：匯入的 EPUB、翻譯、劃線與筆記都儲存在 Antigravity 分配的 `${PLUGIN_DATA}` 目錄中，不會寫入此專案資料夾。
 
@@ -70,7 +71,7 @@ npm run deploy:bundle  # 編譯並同步至 plugin-bundle/（不寫入 ~/.gemini
 npm run deploy         # 編譯、同步並安裝到本機 Antigravity plugins 目錄
 ```
 
-## 移除 Plugin
+## 移除外掛
 
 可在 Antigravity 的 **Customizations** 頁面停用或移除 `EPUB Reader`，或直接刪除已安裝目錄：
 

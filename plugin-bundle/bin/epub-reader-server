@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+set -euo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PLUGIN_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+
+find_node() {
+  if [ -n "${EPUB_READER_NODE:-}" ] && [ -x "${EPUB_READER_NODE}" ]; then
+    echo "${EPUB_READER_NODE}"
+    return 0
+  fi
+
+  # Prefer Node >= 22 (required for built-in node:sqlite)
+  local candidates=()
+  if command -v node >/dev/null 2>&1; then
+    candidates+=("$(command -v node)")
+  fi
+  if [ -d "${HOME}/.nvm/versions/node" ]; then
+    while IFS= read -r dir; do
+      [ -x "${dir}/bin/node" ] && candidates+=("${dir}/bin/node")
+    done < <(ls -1d "${HOME}/.nvm/versions/node"/v* 2>/dev/null | sort -rV)
+  fi
+  for p in /opt/homebrew/bin/node /usr/local/bin/node; do
+    [ -x "${p}" ] && candidates+=("${p}")
+  done
+
+  for bin in "${candidates[@]}"; do
+    local major
+    major="$("${bin}" -p "parseInt(process.versions.node.split('.')[0], 10)" 2>/dev/null || echo 0)"
+    if [ "${major}" -ge 22 ]; then
+      echo "${bin}"
+      return 0
+    fi
+  done
+
+  return 1
+}
+
+NODE_BIN="$(find_node || true)"
+if [ -z "${NODE_BIN}" ]; then
+  echo "Node.js >= 22 not found (required for node:sqlite)" >&2
+  exit 1
+fi
+
+exec "${NODE_BIN}" --no-warnings "${PLUGIN_ROOT}/dist/server.mjs" "$@"

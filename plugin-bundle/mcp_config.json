@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "epub-reader": {
+      "command": "bash",
+      "args": ["${PLUGIN_ROOT}/bin/epub-reader-server", "--data_dir=${PLUGIN_DATA}"]
+    }
+  }
+}

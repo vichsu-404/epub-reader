@@ -1,0 +1,18 @@
+# Dependencies & Python venv
+node_modules/
+.venv/
+__pycache__/
+*.py[cod]
+
+# Build artifacts (rebuilt via npm run build)
+dist/
+plugin-bundle/dist/
+
+# Local runtime data & logs
+.data/
+*.log
+
+# OS / Editor
+.DS_Store
+.vscode/
+.idea/

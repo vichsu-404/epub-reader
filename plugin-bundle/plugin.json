@@ -1,0 +1,13 @@
+{
+  "name": "epub-reader",
+  "version": "0.3.0",
+  "displayName": "EPUB Reader",
+  "repository": "https://github.com/vichsu-404/epub-reader",
+  "description": "Immersive AI reading studio for EPUB books: Preact + SQLite engine, drag-and-drop bookshelf, public-domain search, 3-mode bilingual view, 50k word-level highlighting (CSS Highlight API), English-English dictionary, dual-engine local MLX audiobooks, and anti-spoiler AI companion notes.",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "幫我讀一下我現在畫面上的這段，說明核心論點並釘上段落筆記",
+    "為這本書建立全書伴讀指南並存進導覽分頁",
+    "開啟 EPUB Reader 並把這章翻成中英對照"
+  ]
+}

@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <!-- Notion-inspired architectural 3D hardcover book cube (128x128, transparent bg, ~10% margin) -->
+  <!-- Subtle ribbon bookmark peeking under bottom edge -->
+  <path
+    d="M84 106 L84 119 L91.5 113.5 L99 119 L99 104 Z"
+    fill="#181715"
+    stroke="#181715"
+    stroke-width="2.5"
+    stroke-linejoin="round"
+  />
+
+  <!-- Top angled page block (warm cream paper) -->
+  <path
+    d="M22 25 L95 15 C98.5 14.5 102 17 103 20.5 L107 29 L33 37 Z"
+    fill="#EFE9DC"
+    stroke="#181715"
+    stroke-width="5.5"
+    stroke-linejoin="round"
+  />
+  <!-- Fine page-grain rule on top edge -->
+  <path
+    d="M32 29.5 L99 20.5"
+    stroke="#181715"
+    stroke-width="2.2"
+    stroke-linecap="round"
+    opacity="0.45"
+  />
+
+  <!-- Left 3D hardcover spine (deep charcoal ink) -->
+  <path
+    d="M20 27.5 C20 25.5 21.2 24.5 23 24.8 L34 34 L34 112 L22.5 101.5 C20.8 99.8 20 97.6 20 95.2 Z"
+    fill="#181715"
+    stroke="#181715"
+    stroke-width="5"
+    stroke-linejoin="round"
+  />
+
+  <!-- Front cover face (warm study paper) -->
+  <path
+    d="M34 34 L106 27.5 C108.2 27.3 110 29 110 31.2 L110 100.8 C110 103 108.3 104.8 106.1 105 L34 112 Z"
+    fill="#FBF8F1"
+    stroke="#181715"
+    stroke-width="5.5"
+    stroke-linejoin="round"
+  />
+
+  <!-- Hand-drawn editorial serif "R" (pure vector path, zero font dependency) -->
+  <path
+    d="M50 51.5 L72.5 49.4 C82.5 48.5 88.8 53.2 88.8 61.2 C88.8 67.8 84.4 72.8 76.8 74.8 L89.5 92.5 L94 92.1 L94 96.2 L81.8 97.3 L68.8 77.2 L62.2 77.8 L62.2 94.6 L67.8 94.1 L67.8 98.2 L48.5 100 L48.5 95.9 L53.8 95.4 L53.8 55.3 L48.5 55.8 L48.5 51.7 Z M62.2 55.2 L62.2 72.8 L70.6 72 C76.6 71.4 80.1 67.8 80.1 62.4 C80.1 57.1 76.6 53.9 70.6 54.4 Z"
+    fill="#181715"
+    fill-rule="evenodd"
+  />
+</svg>

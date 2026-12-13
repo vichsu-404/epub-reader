@@ -1,0 +1,33 @@
+{
+  "name": "epub-reader-mcp-app",
+  "version": "0.3.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "build:ui": "vite build && node -e \"import('node:fs').then(fs => fs.existsSync('dist/index.html') && fs.renameSync('dist/index.html', 'dist/app.html'))\"",
+    "build:server": "esbuild src/server/index.ts --bundle --platform=node --format=esm --target=node22 --banner:js=\"import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\" --outfile=dist/server.mjs",
+    "build": "npm run build:ui && npm run build:server",
+    "deploy": "node scripts/deploy.mjs",
+    "deploy:bundle": "node scripts/deploy.mjs --bundle-only"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/ext-apps": "^1.0.0",
+    "@modelcontextprotocol/sdk": "^1.12.0",
+    "@preact/signals": "^2.12.0",
+    "adm-zip": "^0.5.16",
+    "jszip": "^3.10.2",
+    "linkedom": "^0.18.15",
+    "preact": "^11.3.0",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2",
+    "vite-plugin-singlefile": "^2.3.4",
+    "vitest": "^5.1.2"
+  }
+}
